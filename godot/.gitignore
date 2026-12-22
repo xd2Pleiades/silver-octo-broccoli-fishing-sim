@@ -1,5 +1,4 @@
 .godot/
 *.import
-*.uid
 /export/
 .import.lock

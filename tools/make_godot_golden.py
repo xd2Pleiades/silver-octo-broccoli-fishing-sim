@@ -91,5 +91,25 @@ for kind in wx.ORDER:
     w.time = 300.0
     ww.append([kind, wx.bite_mod(), wx.air_temp(), wx.visibility_km(), wx.wind_kt()])
 out["weather"] = ww
+g3 = G.Game(); w3 = g3.world; w3.ship_pos = V(9000, 9000); w3.heading = 0.6
+col = []
+for p in [(9000, 9000), (9500, 9450), (9100, 8800), (300, -1150), (300, -1100), (3700, -1240), (20000, 20000)]:
+    r = w3.collide_longline_point(V(p), 27.0); col.append([p, xy(r[0]), bool(r[1])])
+seg = []
+for a, b in [((9000, 8400), (9000, 9700)), ((8000, 8300), (8100, 8500)), ((3600, -900), (3700, -1700)), ((0, -1000), (600, -1300))]:
+    r = w3.collide_longline_segment(V(a), V(b), 6.0); seg.append([a, b, xy(r[0]), xy(r[1]), bool(r[2])])
+out["collide"] = {"points": col, "segments": seg}
+nl = []
+for la, a, lb, b in [(0, (-400, 90), -1, (-355, -71)), (0, (500, 0), -1, (190, -21)), (0, (-300, 100), 1, (363, 0)), (-1, (190, 0), -1, (-355, -71)), (1, (363, 0), -1, (-150, 0)), (-1, (-412, 0), 0, (600, 0))]:
+    k = s.next_link(L(la), L(lb), V(a), V(b)); nl.append([la, a, lb, b, k.name if k else None])
+hf = [[p, [xy(q) for q in s.hull_frame(V(p))]] for p in [(0, 400), (900, 50), (-900, 0), (300, -300)]]
+from fishing_sim.systems.sea_interaction import HullWaveInteraction
+wf.strength, wf.base_angle = 1.3, 0.9
+hw = HullWaveInteraction(1650.0, 420.0); st = []
+for i in range(2400):
+    wf.time = i * 0.05
+    for k in hw.update(0.05, ship_position=(9000 + i * 10, 9000), heading=0.4, wave_height=lambda x, y: wf.height(V(x, y)), freeboard_factor=0.8, list_bias=0.1):
+        st.append([i, k.zone, k.kind, round(k.energy, 4), round(k.local_x, 2), round(k.local_y, 2)])
+out["ship_more"] = {"next_link": nl, "hull_frame": hf, "strikes": st, "immersion": dict(hw.immersion)}
 (ROOT / "godot/tests/golden.json").write_text(json.dumps(out, indent=0))
 print("ok", len(json.dumps(out)))
