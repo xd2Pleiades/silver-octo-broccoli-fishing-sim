@@ -57,6 +57,7 @@ var berth: Vector2 = Vector2(700.0, -500.0)
 var dock_state: Variant = null           # autodock: null / "approach" / "final"
 var dock_side: int = 1
 var dock_wp: Vector2 = Vector2.ZERO
+var dock_hold = null                 # where her anchor and lines hold her while berthing
 var dock_result: Variant = null          # arrived / cancelled / failed
 var dock_retries: int = 0
 var dock_phase_elapsed: float = 0.0
@@ -249,6 +250,7 @@ func start_dock() -> void:
 	var lined_up: bool = absf(ship_pos.y - berth.y) < 350.0 and 0.0 < off and off < 2200.0
 	if lined_up or to.length() < 500.0:
 		dock_state = "final"
+		dock_hold = null
 		destination = null
 		dock_best_distance = to.length()
 	else:
@@ -304,6 +306,7 @@ func _dock(dt: float, helm_ok: bool, engine_ok: bool) -> void:
 		if destination == null:
 			if distance < arrive + 150.0:
 				dock_state = "final"
+				dock_hold = null
 				dock_phase_elapsed = 0.0
 				dock_stall_elapsed = 0.0
 				dock_best_distance = ship_pos.distance_to(berth)
@@ -323,12 +326,18 @@ func _dock(dt: float, helm_ok: bool, engine_ok: bool) -> void:
 	# in under power and always fouls the coast, she swings in open water and is warped in on lines.
 	var want: float = 0.0 if dock_side < 0 else PI
 	var diff: float = fposmod(want - heading + PI, TAU) - PI
-	heading += clampf(diff * 1.5, -1.0, 1.0) * 0.22 * dt
+	heading += clampf(diff * 1.5, -1.0, 1.0) * 0.3 * dt
 	throttle = lerpf(throttle, 0.0, 1.0 - exp(-1.2 * dt))
-	if absf(diff) < 0.12 and speed < 80.0:
-		ship_pos += to.limit_length(clampf(d * 0.35, 25.0, 150.0) * dt)
-	elif absf(diff) >= 0.12:
+	if absf(diff) >= 0.12:
 		dock_stall_elapsed = 0.0          # still swinging, not stalled
+	# She has an anchor and lines out by now, so wind and current cannot set her ashore.
+	if dock_hold == null and speed < 80.0:
+		dock_hold = ship_pos
+	if dock_hold != null:
+		if absf(diff) < 0.12:
+			dock_hold += (berth - dock_hold).limit_length(clampf(d * 0.35, 25.0, 150.0) * dt)
+		ship_pos = dock_hold
+		d = ship_pos.distance_to(berth)
 	if d < 12.0 and speed < 80.0:
 		dock_state = null
 		dock_result = "arrived"
