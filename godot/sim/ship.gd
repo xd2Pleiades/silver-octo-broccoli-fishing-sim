@@ -122,7 +122,7 @@ var planks: Array = []          # [x0, x1, y]
 var below_walls: Array = []     # [a, b] lower-deck walls, including bulkheads
 var below_solids: Array = []    # Rect2
 var maps: Dictionary = {}       # Data level -> NavMap
-var nav: Dictionary = {}        # main deck cells, as in Python's Ship.nav
+var nav: PackedFloat64Array = PackedFloat64Array()   # main deck step costs (0.0 = blocked), as Python Ship.nav
 var wheelhouse_floor: Rect2 = Rect2()
 
 var wheelhouse: Rect2 = Rect2()
@@ -354,7 +354,7 @@ func _build_nav() -> void:
 		Data.BELOW: NavMap.new(Vector2(L, B), below_inside, below_walls, below_solids, 17.0),
 	}
 	wheelhouse_floor = wh_floor
-	nav = main_map.nav
+	nav = main_map.cost
 
 
 func find_path(a: Vector2, b: Vector2, level: int = Data.MAIN, obstacles: Array = []) -> Array:

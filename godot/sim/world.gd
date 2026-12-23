@@ -240,7 +240,7 @@ func start_dock() -> void:
 	manual_helm = false
 	var to: Vector2 = berth - ship_pos
 	dock_side = 1 if ship_pos.x > berth.x else -1
-	dock_wp = berth + Vector2(float(dock_side) * 1500.0, 0.0)
+	dock_wp = berth + Vector2(float(dock_side) * 1500.0, 900.0)   # off the coast: see _dock
 	dock_result = null
 	dock_retries = 0
 	dock_phase_elapsed = 0.0
@@ -277,7 +277,7 @@ func _retry_dock_approach(_reason: String = "approach blocked") -> bool:
 		return false
 	dock_retries += 1
 	dock_side *= -1
-	dock_wp = berth + Vector2(float(dock_side) * 1500.0, 0.0)
+	dock_wp = berth + Vector2(float(dock_side) * 1500.0, 900.0)   # off the coast: see _dock
 	dock_state = "approach"
 	dock_phase_elapsed = 0.0
 	dock_stall_elapsed = 0.0
@@ -319,16 +319,17 @@ func _dock(dt: float, helm_ok: bool, engine_ok: bool) -> void:
 		dock_stall_elapsed = 0.0
 	else:
 		dock_stall_elapsed += maxf(0.0, dt)
-	# lie parallel to the quay, facing the way we came in
+	# Lie parallel to the quay, facing the way we came in. Unlike the Python game, which steers her
+	# in under power and always fouls the coast, she swings in open water and is warped in on lines.
 	var want: float = 0.0 if dock_side < 0 else PI
-	var tgt: float = 0.0
-	if helm_ok and engine_ok:
-		var aim: float = atan2(to.y, to.x) if d > 350.0 else want
-		var diff: float = fposmod(aim - heading + PI, TAU) - PI
-		heading += clampf(diff * 1.5, -1.0, 1.0) * turn_rate * 0.8 * dt
-		tgt = clampf(d / 2600.0, 0.0, 0.3) * (1.0 - 0.7 * clampf(absf(diff), 0.0, 1.0))
-	throttle = lerpf(throttle, tgt, 1.0 - exp(-1.2 * dt))
-	if d < 90.0 and speed < 80.0:
+	var diff: float = fposmod(want - heading + PI, TAU) - PI
+	heading += clampf(diff * 1.5, -1.0, 1.0) * 0.22 * dt
+	throttle = lerpf(throttle, 0.0, 1.0 - exp(-1.2 * dt))
+	if absf(diff) < 0.12 and speed < 80.0:
+		ship_pos += to.limit_length(clampf(d * 0.35, 25.0, 150.0) * dt)
+	elif absf(diff) >= 0.12:
+		dock_stall_elapsed = 0.0          # still swinging, not stalled
+	if d < 12.0 and speed < 80.0:
 		dock_state = null
 		dock_result = "arrived"
 		throttle = 0.0
