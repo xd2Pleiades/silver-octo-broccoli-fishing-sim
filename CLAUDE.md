@@ -37,7 +37,16 @@ ls fishing_sim/tests/test_*.py | xargs -n1 basename -s .py | xargs -P4 -I{} sh -
 ```
 Compare failures with the baseline in `docs/known-issues.md`.
 
-Godot: there is no project yet. Add its run and test commands here with the first Godot task.
+Godot (4.7, in `godot/`; the scripts download the engine if it is missing):
+```bash
+godot/test.sh            # all tests; godot/test.sh dock runs files with "dock" in the name
+```
+```bash
+godot/shot.sh res://view/demo_play.tscn /tmp/shots trip   # plays the real game by key presses, saves pictures
+```
+Unit tests do not prove the parts fit. After any change to `main.gd`, a view or the UI, run
+`demo_play` (scripts `trip` and `sea`) and look at the pictures. For changes to the rules run
+`tests/soak.gd` too (usage is at the top of the file). To play: open `godot/project.godot` in Godot 4.7 and press F5.
 
 ## Folder map
 - `run_fishing_sim.py`: starts the Python game.
@@ -50,5 +59,7 @@ Godot: there is no project yet. Add its run and test commands here with the firs
 - `tools/`: benchmarks, release gate and sharded test runner.
 - `docs/`: controls, roadmaps, changelogs, and the three working docs named above.
 - `saves/`: career save. `cache/errors/`: crash reports from the Python game.
-- `godot/`: the 3D remake (not created yet).
+- `godot/`: the 3D remake. `sim/` holds the rules (no nodes), `view/` the 3D models and camera,
+  `ui/` the interface, `tests/` the tests and `golden.json` (reference values from the Python game).
+- `docs/godot-porting.md`: naming, class ownership and GDScript traps. Every Godot brief points to it.
 - `.claude/agents/`, `.claude/skills/`: workers and skills.

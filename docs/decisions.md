@@ -6,13 +6,21 @@ One entry per decision: date, what, why. If one changes, add a new entry and mar
 - 2026-12-22: Remake the game in 3D in Godot 4.7. Requested by the user.
 - 2026-12-22: The main session orchestrates and Haiku subagents do the bulk work. Requested by the user.
 
-## Assumed until the user confirms
-- The Godot game lives in `godot/`, and the Python game stays as the reference.
-- The core loop comes first: ship, crew, sea, longline, harbour and auction. Fleet radio,
-  rescues, the high-seas chart and full career saves come later.
+- 2026-12-23: The Godot game lives in `godot/`, beside the Python game, which stays as the
+  reference. The core loop comes first: ship, crew, sea, longline, harbour and auction. Fleet
+  radio, fleet rescues, the high-seas chart and career saves come later. Confirmed by the user.
+- 2026-12-23: Simulation and picture are separate: `sim/` has no nodes and runs headless, `view/`
+  and `ui/` only read it. Class and method names match `game.py`, so the two can be compared.
+- 2026-12-23: Python results are stored in `godot/tests/golden.json` and the port must match them.
+  `tools/make_godot_golden.py` regenerates the file.
+- 2026-12-23: The `gl_compatibility` renderer, because it runs on old machines and can be checked
+  in the cloud session. Forward+ would look better but cannot be rendered here.
+- 2026-12-23: 1 game unit = 0.02 m, which makes the ship 33 m by 8.4 m.
+- 2026-12-23: Autodock differs from Python on purpose. The original always fouls the coast from
+  open sea and stops about 1,100 units off. In the remake she turns in open water, then is warped in.
+- 2026-12-23: A tow simply arrives after a wait and takes the ship home. No escort vessel.
 
 ## Proposed, not decided
-- Scale: 1 game unit = 0.02 m, which makes the ship 33 m by 8.4 m.
 - Map: raise `WORLD_SCALE` from 3 to about 8. At 3, the fishing grounds are only about 390 m
-  from the harbour in 3D, so the town would be visible while fishing. This changes trip
-  time and fuel use, so both need rebalancing.
+  from the harbour. This changes trip time and fuel use, so both need rebalancing.
+- Difficulty: automatic trips lose men overboard about as often as in Python, which is often.

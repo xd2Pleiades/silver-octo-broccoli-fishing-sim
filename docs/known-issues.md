@@ -16,3 +16,19 @@
 - `cache/errors/` has three crash reports from older builds: a `NameError` in
   `draw_level_view` and two `UnboundLocalError`s in `_update_radio`. Not checked against current code.
 - There is no `.gitignore`. 115 `.pyc` files and a 14 MB Pygame wheel are committed.
+
+## Python game bugs found while porting
+- Autodock from open sea never reaches the berth (see `decisions.md`). Not fixed in Python.
+- A deckhand's sighting range is `2500 * skill` units, so a green hand sees less far than the ship
+  is long. Only skilled men on deck find schools. Copied as it is.
+
+## Godot gotchas
+- Two workers' tests can both pass while the parts do not fit: the HUD was empty in the real game
+  because `main.gd` never called `ui.sync()`. Only `demo_play` showed it.
+- A test that needs nodes must wait for a live tree. `run_tests.gd` waits one frame first.
+- Calls through untyped variables are not checked until they run. `spot.pos` without `()` passed
+  every test and would have crashed at the first school found.
+- The cloud session draws with the CPU at 1 to 4 frames a second. Run at most two renders at once,
+  and do not judge the frame rate from it.
+- `ObjectDB instances leaked at exit` in the tests comes from the `Game` and its parts holding each
+  other. It is harmless for one game but `new_game()` leaves the old one in memory.
