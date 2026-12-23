@@ -79,3 +79,31 @@ starboard is +z. Deck planks are at local y = 0, the waterline at `Data.WATERLIN
   golden file or loosen a tolerance given in a brief.
 - Tests extend `res://tests/test_base.gd` and use `check`, `near` and `golden()`. JSON numbers are
   floats and JSON keys are strings.
+
+## Playable layer: who offers what
+
+`main.gd` (Node3D, scene `res://main.tscn`) owns `game` (Game), `orders` (Orders), `rig` (CameraRig), the
+views and `ui` (GameUI). Input goes: open panel in `ui` first, then `main` (camera, clicks), then `orders.key`.
+
+**`sim/orders.gd` [Orders], headless.** `Orders.new(game)`
+- `selected` : sailor or null (same object as `game.selected()`); `select(s)`, `select_next()`
+- `deck_menu(pos: Vector2, level: int, target_sailor = null) -> Dictionary` `{title: String, options: Array}`;
+  each option is `{label: String, enabled: bool, reason: String, call: Callable}`
+- `move_order(pos: Vector2, level: int) -> bool` sends the selected sailor there
+- `sea_order(world_pos: Vector2) -> bool` steers for a point on the water
+- `set_route(points: Array)`, `clear_route()`
+- `key(name: String) -> bool` runs a command by the key name in docs/CONTROLS.md ("l", "p", "7"...);
+  false when it is not a command
+- `timescale` : 1, 3 or 6, changed by key "t"
+- `update(dt)` once per simulation step: crew lookouts spotting fish
+
+**`view/camera_rig.gd` [CameraRig, Node3D].** `camera: Camera3D`, `view_level: int` (-1, 0, 1),
+`follow(ship_xform: Transform3D, delta)`, `handle_input(event) -> bool`
+
+**`view/crew_view.gd` [CrewView], `view/line_view.gd` [LineView], `view/deck_view.gd` [DeckView].** Node3D with
+`setup(game)` and `sync(delta, ship_xform: Transform3D, sea: SeaView)`
+
+**`ui/game_ui.gd` [GameUI, CanvasLayer].** `setup(main)`, `sync(delta)`,
+`handle_input(event) -> bool` (true when a panel used it), `show_menu(screen_pos: Vector2, menu: Dictionary)`,
+`panel_open() -> bool`. It reads `main.game`, `main.orders`, `main.rig` and never changes the simulation except
+through `orders`, a menu option's `call`, or the auction methods of Game.
