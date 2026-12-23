@@ -1,6 +1,7 @@
 extends SceneTree
 
 func _initialize() -> void:
+	await process_frame          # the scene tree is live from here, so nodes get _ready
 	var filters := OS.get_cmdline_user_args()
 	var fails := 0
 	var checks := 0

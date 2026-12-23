@@ -412,10 +412,10 @@ func _hull_details() -> void:
 			_box("main", "black", x - 0.22, x + 0.22, 0.0, 0.1, minf(zin, zout), maxf(zin, zout))
 			var zr0: float = s * h * 0.99
 			var zr1: float = s * (h + 0.006)
-			_box("hull", "rust", x - 0.4, x + 0.4, -1.1, -0.35, minf(zr0, zr1), maxf(zr0, zr1))
+			_box("main", "rust", x - 0.05, x + 0.05, -1.1, -0.35, minf(zr0, zr1), maxf(zr0, zr1))
 	# hawse pipe at the stem with a rust streak below it
 	_cyl("main", "black", Vector3(16.2, 0.4, 0.0), 0.09, 0.3, Vector3(0.0, 0.0, PI * 0.5))
-	_box("hull", "rust", 16.1, 16.3, -1.4, 0.2, -0.06, 0.06)
+	_box("main", "rust", 16.1, 16.3, -1.4, 0.2, -0.06, 0.06)
 	# hanging anchor at the bow
 	_pole("main", "steel", Vector3(16.7, 1.5, 0.0), Vector3(16.7, -0.3, 0.0), 0.05)
 	_box("main", "steel", 16.5, 16.9, 1.45, 1.55, -0.04, 0.04)
@@ -432,7 +432,7 @@ func _hull_details() -> void:
 
 ## Raised wooden rubbing strake along one side, y0..y1, standing 7 cm proud of the hull.
 func _strake(y0: float, y1: float, s: float) -> void:
-	var st := _st("hull", "rubbing")
+	var st := _st("main", "rubbing")
 	for i in range(1, N_STA + 1):
 		var u0 := float(i - 1) / N_STA
 		var u1 := float(i) / N_STA

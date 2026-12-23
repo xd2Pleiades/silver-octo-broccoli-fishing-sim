@@ -5,7 +5,7 @@ extends Node3D
 ## Sun path: sunrise at hour 6 in the east (+x), noon overhead, sunset at hour 18 in the west (-x).
 
 const FOG_CLEAR_M := 10000.0   ## visibility in clear weather
-const FOG_FULL_M := 120.0      ## visibility in full fog
+const FOG_FULL_M := 180.0      ## visibility in full fog
 const RAIN_AMOUNT := 6000
 const NOON_SUN := Color(1.0, 0.97, 0.9)
 const DAWN_SUN := Color(1.0, 0.6, 0.35)
@@ -119,7 +119,7 @@ func sync(delta: float, hour: float, daylight: float, weather, camera_pos: Vecto
 	var sun_k := smoothstep(-0.05, 0.2, el) * (1.0 - 0.6 * cloud)
 	sun_energy = sun_k * (1.0 - clampf(rain + 0.8 * fog, 0.0, 1.0))
 	_sun.light_color = sun_color
-	_sun.light_energy = 1.2 * sun_k
+	_sun.light_energy = 1.2 * sun_k * (1.0 - 0.9 * clampf(rain + storm + 0.8 * fog, 0.0, 1.0))
 	_sun.basis = Basis.looking_at(-sun_dir, Vector3.UP)
 
 	# Moon: opposite the sun, from above the horizon, dim at night, flashes with lightning.
@@ -163,7 +163,7 @@ func sync(delta: float, hour: float, daylight: float, weather, camera_pos: Vecto
 	_env.fog_sky_affect = clampf(fog * 1.1, 0.0, 1.0)
 	_env.fog_density = 3.9 / vis
 	_env.fog_light_color = horizon_color
-	_env.ambient_light_energy = 0.3 + 0.35 * daylight + 1.0 * flash
+	_env.ambient_light_energy = 0.35 + 0.3 * daylight - 0.15 * storm + 1.0 * flash
 
 	# Rain: slanted by the wind, around the camera.
 	var slant := wind * 0.35
