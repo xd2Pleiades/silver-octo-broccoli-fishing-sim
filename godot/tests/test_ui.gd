@@ -283,3 +283,177 @@ func test_fight_panel_follows_the_line() -> void:
 	ui.sync(0.016)
 	check(not ui.fight.visible, "fight panel hides after the fight")
 	_drop(ui, main)
+
+
+func test_hint_ends_after_first_order_and_never_returns() -> void:
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var g = parts[2]
+	ui.sync(0.016)
+	check(ui.hint_visible(), "start hint shows before any order")
+	g.line.auto = true
+	ui.sync(0.016)
+	check(not ui.hint_visible(), "start hint ends after the first order")
+	g.line.auto = false
+	ui.sync(0.016)
+	check(not ui.hint_visible(), "start hint does not come back once ended")
+	_drop(ui, main)
+
+
+func test_hint_ends_after_a_minute_of_play() -> void:
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	ui.sync(30.0)
+	check(ui.hint_visible(), "start hint still shows at 30 seconds with no order")
+	ui.sync(31.0)
+	check(not ui.hint_visible(), "start hint ends after 60 seconds of play")
+	ui.sync(0.016)
+	check(not ui.hint_visible(), "start hint stays ended")
+	_drop(ui, main)
+
+
+func _layout_now(node: Node) -> void:
+	## The test runner does not wait for frames, so containers would not re-sort before a check.
+	## Re-parenting the UI makes every container lay out again on entering the tree, after the
+	## minimum sizes have been updated.
+	for _pass in range(2):
+		_min_pass(node)
+	var parent: Node = node.get_parent()
+	if parent == null:
+		return
+	parent.remove_child(node)
+	parent.add_child(node)
+	for _pass in range(2):
+		_min_pass(node)
+		_sort_pass(node)
+
+
+func _min_pass(node: Node) -> void:
+	for c in node.get_children():
+		_min_pass(c)
+		if c is Control:
+			(c as Control).update_minimum_size()
+
+
+func _sort_pass(node: Node) -> void:
+	for c in node.get_children():
+		if c is Container:
+			c.notification(Container.NOTIFICATION_SORT_CHILDREN)
+		_sort_pass(c)
+
+
+func test_no_hud_plates_overlap_at_720p_during_a_fight() -> void:
+	## Real layout at 1280x720: the content scale is turned off for the check and put back after.
+	var root: Window = _tree_root()
+	var old_mode: int = root.content_scale_mode
+	var old_size: Vector2i = root.size
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.size = Vector2i(1280, 720)
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var g = parts[2]
+	g.sailors[0].selected = true
+	# A fight comes after the line is out: the first order is given, so the start hint is gone.
+	g.line.auto = true
+	ui.sync(0.016)
+	# The duty keys show only after a player pick, so the worst case is a pick during the fight.
+	ui.crew_panel._pick(g.sailors[0])
+	var Fight = load("res://sim/fight.gd")
+	g.line.fight = Fight.new({"name": "albacore", "pos": Vector2.ZERO})
+	ui.sync(0.016)
+	check(ui.fight.visible, "fight panel shows at 720p")
+	check(ui.crew_panel._legend.visible, "duty key legend is up during the fight (worst case)")
+	_layout_now(ui)
+	var gaps: Array = ui.gap_violations(12.0)
+	check(gaps.is_empty(), "every plate is at least 12 px from the others at 1280x720 in a fight: %s" % str(gaps))
+	var pairs: Array = ui.overlapping_plates()
+	check(pairs.is_empty(), "no two visible HUD plates overlap at 1280x720 in a fight: %s" % str(pairs))
+	var right_ok: bool = ui.fight.get_global_rect().end.y <= ui.crew_panel._legend.get_global_rect().position.y
+	check(right_ok, "fight panel ends above the duty key legend")
+	_drop(ui, main)
+	root.content_scale_mode = old_mode
+	root.size = old_size
+
+
+func _fixed_screen(size: Vector2i) -> Array:
+	## Turns off content scaling and sets the root window to size, so layout is real. Returns the old state.
+	var root: Window = _tree_root()
+	var old: Array = [root.content_scale_mode, root.size]
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.size = size
+	return old
+
+
+func _restore_screen(old: Array) -> void:
+	var root: Window = _tree_root()
+	root.content_scale_mode = old[0]
+	root.size = old[1]
+
+
+func test_coverage_under_30_percent_after_first_order() -> void:
+	var old: Array = _fixed_screen(Vector2i(1280, 800))
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var g = parts[2]
+	g.line.auto = true
+	for t in ["Takeda: Line's going out.", "Sato: Saury in the boxes.", "Mori: Fish on the port side!"]:
+		g.crew.say(t)
+	ui.sync(0.016)
+	_layout_now(ui)
+	check(ui.crew_panel._log_box.get_child_count() == 3, "three crew lines show")
+	check(not ui.strip_visible(), "controls strip is hidden after the first order")
+	var share: float = ui.coverage_share(Vector2(1280.0, 800.0))
+	check(share < 0.30, "HUD covers under 30%% of 1280x800 in normal play: %.1f%%" % (share * 100.0))
+	var gaps: Array = ui.gap_violations(12.0)
+	check(gaps.is_empty(), "plates keep 12 px apart in normal play: %s" % str(gaps))
+	_drop(ui, main)
+	_restore_screen(old)
+
+
+func test_duty_key_line_hides_after_8_seconds() -> void:
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var g = parts[2]
+	g.sailors[0].selected = true
+	ui.sync(0.016)
+	check(not ui.crew_panel.legend_visible(), "no duty key line for the captain's automatic selection")
+	ui.crew_panel._pick(g.sailors[1])
+	ui.sync(0.016)
+	check(ui.crew_panel.legend_visible(), "duty key line shows after a pick")
+	ui.sync(7.0)
+	check(ui.crew_panel.legend_visible(), "duty key line still shows at 7 seconds")
+	ui.sync(1.5)
+	check(not ui.crew_panel.legend_visible(), "duty key line hides after 8 seconds")
+	_drop(ui, main)
+
+
+func test_f5_brings_the_strip_back_after_the_hint_ends() -> void:
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var g = parts[2]
+	ui.sync(0.016)
+	check(ui.hint_visible() and ui.strip_visible(), "hint and strip both show at start")
+	check(ui.hud.hint_label.text.find("F5") >= 0, "start hint mentions F5")
+	g.line.auto = true
+	ui.sync(0.016)
+	check(not ui.strip_visible(), "strip hides when the hint ends")
+	check(ui.handle_input(_key(KEY_F5)), "F5 is used after the hint ends")
+	check(ui.strip_visible(), "F5 brings the strip back")
+	ui.handle_input(_key(KEY_F5))
+	check(not ui.strip_visible(), "F5 hides the strip again")
+	_drop(ui, main)
+
+
+func test_fight_names_get_the_right_article() -> void:
+	var Fight = load("res://sim/fight.gd")
+	var g = load("res://sim/game.gd").new()
+	g.line.fight = Fight.new({"name": "albacore", "pos": Vector2.ZERO})
+	check(Hud.line_stage_text(g).begins_with("Fighting an albacore"), "'an albacore': %s" % Hud.line_stage_text(g))
+	g.line.fight = Fight.new({"name": "yellowfin", "pos": Vector2.ZERO})
+	check(Hud.line_stage_text(g).begins_with("Fighting a yellowfin"), "'a yellowfin': %s" % Hud.line_stage_text(g))

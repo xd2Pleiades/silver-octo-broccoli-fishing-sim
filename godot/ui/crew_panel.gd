@@ -1,17 +1,28 @@
 class_name CrewPanel
 extends Control
-## Crew bar along the bottom: a card per sailor (name, role, task in plain words, duty, bars for
-## health, tiredness and morale). A click on a card selects him through orders. Above the bar
-## on the left, the last five crew lines, fading. Above the bar on the right, the duty keys for
-## the selected man. Only the cards and the bar take the mouse.
+## Crew bar along the bottom, 76 px tall: a card per sailor with his name and his task in plain
+## words on the first row, and three thin bars side by side for health, tiredness and morale. A
+## bar turns red when a value is bad. The role is in the card tooltip and on the F1 sheet. A click
+## on a card selects him through orders. Above the bar on the left, the last three crew lines; each
+## goes after LOG_LIFE seconds. Above the bar on the right, the duty keys for the selected man, for
+## LEGEND_SECS seconds after the player picks him (not for the captain's automatic selection).
+## Only the cards and the bar take the mouse.
 
-const BAR_H := 165.0
+const BAR_H := 76.0
 const MARGIN := 12.0
-const LOG_LINES := 5
-const LOG_W := 540.0
-const LEGEND_W := 600.0
+const GAP := 12.0
+const LOG_LINES := 3
+const LOG_W := 400.0
+const LOG_LIFE := 12.0
+const LOG_FADE := 2.0
+const LEGEND_H := 30.0
+const LEGEND_SECS := 8.0
 const CARD_MIN_W := 168.0
-const KEYS_TEXT := "Keys  1 Longline setting  2 Hauling  3 Cleaning fish  4 Rest  5 Dressing fish\n6 Engine watch  7 Helm watch  0 Clear duty"
+const WARN_LOW := 0.3
+const WARN_HIGH := 0.7
+const KEYS_TEXT := "Keys: 1 Setting  2 Haul  3 Clean  4 Rest  5 Dress  6 Engine  7 Helm  0 Clear"
+
+const BAR_LABELS := {"health": "Health", "tired": "Tired", "morale": "Morale"}
 
 const TASK_WORDS := {
 	"idle": "Standing by", "post": "At the post", "rest": "Resting below",
@@ -36,72 +47,72 @@ var picks: int = 0
 var _bar: PanelContainer
 var _card_row: HBoxContainer
 var _cards: Dictionary = {}          # instance id -> Card
+var _log: Array = []                 # entries {text, age}, oldest first
 var _log_box: VBoxContainer
-var _log_sig: String = ""
+var _log_last: String = ""           # last crew line seen, to find the new ones
 var _legend: PanelContainer
 var _legend_label: Label
+var _legend_left: float = 0.0        # seconds the duty keys still show
 
 
 class Card extends PanelContainer:
 	signal picked(sailor)
 	var sailor = null
 	var _name: Label
-	var _role: Label
 	var _task: Label
-	var _duty: Label
 	var _bars: Dictionary = {}           # key -> ProgressBar
-	var _bar_labels: Dictionary = {}     # key -> Label drawn over the bar
+	var _warn: Dictionary = {}           # key -> bool, bar is in the warning colour
+	var _fill_ok: StyleBoxFlat
+	var _fill_bad: StyleBoxFlat
 
 	func _init(s) -> void:
 		sailor = s
 		custom_minimum_size = Vector2(CARD_MIN_W, 0)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
+		_fill_ok = UITheme.box(Color(0.62, 0.47, 0.24), Color(0.62, 0.47, 0.24), 0, 2, 0)
+		_fill_bad = UITheme.box(UITheme.DANGER, UITheme.DANGER, 0, 2, 0)
+		add_theme_stylebox_override("panel", UITheme.box(Color(0.10, 0.15, 0.22, 0.92), UITheme.NAVY_DIM, 2, 3, 1))
 		var v := VBoxContainer.new()
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_theme_constant_override("separation", 2)
+		v.add_theme_constant_override("separation", 1)
 		add_child(v)
-		var top := HBoxContainer.new()
-		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(top)
 		_name = UITheme.label("", "Head")
 		_name.add_theme_font_size_override("font_size", 17)
 		_name.clip_text = true
-		_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(_name)
-		_role = UITheme.label("", "Small")
-		_role.size_flags_horizontal = Control.SIZE_SHRINK_END
-		top.add_child(_role)
-		_duty = UITheme.label("", "Small")
-		_duty.clip_text = true
-		v.add_child(_duty)
+		v.add_child(_name)
+		# Current task on its own row under the name: "Setting the line", or the duty when selected.
 		_task = UITheme.label("", "")
-		_task.clip_text = true
 		_task.add_theme_font_size_override("font_size", 15)
+		_task.clip_text = true
 		v.add_child(_task)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 6)
+		v.add_child(row)
 		for key in ["health", "tired", "morale"]:
-			var row := Control.new()
-			row.custom_minimum_size = Vector2(0, 20)
-			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			v.add_child(row)
 			var bar := ProgressBar.new()
 			bar.min_value = 0.0
 			bar.max_value = 1.0
 			bar.show_percentage = false
-			bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+			bar.custom_minimum_size = Vector2(0, 18)
+			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			bar.add_theme_stylebox_override("fill", UITheme.box(Color(0.62, 0.47, 0.24), Color(0.62, 0.47, 0.24), 0, 2, 0))
+			bar.add_theme_stylebox_override("fill", _fill_ok)
 			row.add_child(bar)
-			var l: Label = UITheme.label(["Health", "Tired", "Morale"][["health", "tired", "morale"].find(key)])
+			# The short label sits on the bar itself.
+			var l: Label = UITheme.label(String(CrewPanel.BAR_LABELS[key]))
 			l.add_theme_font_size_override("font_size", 15)
 			l.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05))
-			l.add_theme_constant_override("outline_size", 4)
+			l.add_theme_constant_override("outline_size", 3)
+			l.clip_text = true
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			l.set_anchors_preset(Control.PRESET_FULL_RECT)
-			l.offset_left = 6.0
+			l.offset_left = 4.0
 			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			row.add_child(l)
+			bar.add_child(l)
 			_bars[key] = bar
-			_bar_labels[key] = l
+			_warn[key] = false
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton:
@@ -112,22 +123,27 @@ class Card extends PanelContainer:
 
 	func refresh(selected: bool) -> void:
 		_name.text = str(sailor.name)
-		_role.text = String(Data.ROLE_NAMES[int(sailor.role)]).capitalize()
-		_task.text = CrewPanel.task_words(sailor)
-		_duty.text = "Duty: %s" % CrewPanel.duty_words(String(sailor.duty))
+		# The selected man's task row shows his duty; the keys are on the legend line above the bar.
+		_task.text = ("Duty: %s" % CrewPanel.duty_words(String(sailor.duty))) if selected else CrewPanel.task_words(sailor)
 		var vals: Dictionary = {
 			"health": clampf(float(sailor.health), 0.0, 1.0),
 			"tired": clampf(float(sailor.fatigue), 0.0, 1.0),
 			"morale": clampf(float(sailor.morale), 0.0, 1.0),
 		}
-		var names: Dictionary = {"health": "Health", "tired": "Tired", "morale": "Morale"}
 		for key in vals.keys():
-			(_bars[key] as ProgressBar).value = vals[key]
-			(_bar_labels[key] as Label).text = "%s %s" % [names[key], UITheme.pct(vals[key])]
+			var v: float = vals[key]
+			(_bars[key] as ProgressBar).value = v
+			var bad: bool = v > WARN_HIGH if key == "tired" else v < WARN_LOW
+			if bad != bool(_warn[key]):
+				_warn[key] = bad
+				(_bars[key] as ProgressBar).add_theme_stylebox_override("fill", _fill_bad if bad else _fill_ok)
+		tooltip_text = "%s, %s. Health %s, tired %s, morale %s." % [
+			str(sailor.name), String(Data.ROLE_NAMES[int(sailor.role)]).capitalize(),
+			UITheme.pct(vals["health"]), UITheme.pct(vals["tired"]), UITheme.pct(vals["morale"])]
 		if selected:
-			add_theme_stylebox_override("panel", UITheme.box(Color(0.12, 0.17, 0.24, 0.94), UITheme.BRASS, 8, 4, 3))
+			add_theme_stylebox_override("panel", UITheme.box(Color(0.12, 0.17, 0.24, 0.94), UITheme.BRASS, 2, 4, 3))
 		else:
-			remove_theme_stylebox_override("panel")
+			add_theme_stylebox_override("panel", UITheme.box(Color(0.10, 0.15, 0.22, 0.92), UITheme.NAVY_DIM, 2, 3, 1))
 
 
 func _init() -> void:
@@ -136,6 +152,7 @@ func _init() -> void:
 	# The bar: full width along the bottom.
 	_bar = UITheme.plate(0.0)
 	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bar.add_theme_stylebox_override("panel", UITheme.box(UITheme.NAVY, UITheme.NAVY_EDGE, 3, 4, 1))
 	_bar.anchor_left = 0.0
 	_bar.anchor_right = 1.0
 	_bar.anchor_top = 1.0
@@ -146,41 +163,56 @@ func _init() -> void:
 	_bar.offset_bottom = -MARGIN
 	add_child(_bar)
 	_card_row = HBoxContainer.new()
-	_card_row.add_theme_constant_override("separation", 8)
+	_card_row.add_theme_constant_override("separation", int(GAP))
 	_card_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.add_child(_card_row)
 
-	# Duty keys for the selected man, above the bar on the right.
+	# Duty keys for the selected man: one line directly above the bar, on the right.
 	_legend = UITheme.plate(0.0)
 	_legend.anchor_left = 1.0
 	_legend.anchor_right = 1.0
 	_legend.anchor_top = 1.0
 	_legend.anchor_bottom = 1.0
-	_legend.offset_left = -(LEGEND_W + MARGIN)
 	_legend.offset_right = -MARGIN
-	_legend.offset_top = -(BAR_H + 2.0 * MARGIN + 80.0)
-	_legend.offset_bottom = -(BAR_H + 2.0 * MARGIN)
+	_legend.offset_bottom = -(BAR_H + MARGIN + GAP)
+	_legend.offset_top = _legend.offset_bottom - LEGEND_H
+	_legend.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_legend.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_legend.visible = false
 	add_child(_legend)
-	_legend_label = UITheme.wrap_label("", "", LEGEND_W - 20.0)
+	_legend_label = UITheme.label("", "")
+	_legend_label.clip_text = false
 	_legend.add_child(_legend_label)
 
-	# Message log: bottom left, growing upwards.
+	# Message log: bottom left, above the legend line, growing upwards.
 	_log_box = VBoxContainer.new()
 	_log_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_log_box.add_theme_constant_override("separation", 3)
-	_log_box.custom_minimum_size = Vector2(LOG_W, 0)
+	_log_box.add_theme_constant_override("separation", int(GAP))
 	_log_box.anchor_left = 0.0
 	_log_box.anchor_right = 0.0
 	_log_box.anchor_top = 1.0
 	_log_box.anchor_bottom = 1.0
 	_log_box.offset_left = MARGIN
 	_log_box.offset_right = MARGIN + LOG_W
-	_log_box.offset_bottom = -(BAR_H + 2.0 * MARGIN)
+	_log_box.offset_bottom = -(BAR_H + MARGIN + GAP + LEGEND_H + GAP)
 	_log_box.offset_top = _log_box.offset_bottom - 10.0
 	_log_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(_log_box)
+
+
+func tick(delta: float) -> void:
+	## Called every frame from GameUI.sync. Ages the log lines and the duty keys.
+	_legend_left = maxf(0.0, _legend_left - delta)
+	var before: int = _log.size()
+	for e in _log:
+		e["age"] = float(e["age"]) + delta
+	_log = _log.filter(func(e): return float(e["age"]) < LOG_LIFE)
+	if _log.size() != before:
+		_rebuild_log()
+	else:
+		for i in range(_log.size()):
+			if i < _log_box.get_child_count():
+				_log_box.get_child(i).modulate.a = _log_alpha(float(_log[i]["age"]))
 
 
 func sync(game, p_orders) -> void:
@@ -220,33 +252,70 @@ func _sync_cards() -> void:
 
 
 func _sync_log() -> void:
+	## Adds the crew lines that are new since the last sync. The sim keeps only a few lines, so new
+	## ones are found by where the last seen line now sits; with none found, the newest LOG_LINES.
 	var lines: Array = g.crew.log
 	var n: int = lines.size()
-	var last: String = str(lines[n - 1]) if n > 0 else ""
-	var sig: String = "%d|%s" % [n, last]
-	if sig == _log_sig:
+	if n == 0:
+		_log_last = ""
 		return
-	_log_sig = sig
-	for c in _log_box.get_children():
-		c.queue_free()
+	var last: String = str(lines[n - 1])
+	if last == _log_last:
+		return
 	var start: int = maxi(0, n - LOG_LINES)
-	var shown: int = n - start
+	if _log_last != "":
+		for i in range(n - 1, -1, -1):
+			if str(lines[i]) == _log_last:
+				start = i + 1
+				break
+	_log_last = last
 	for i in range(start, n):
-		var age: int = n - 1 - i
-		var l: Label = UITheme.wrap_label(str(lines[i]), "", LOG_W)
-		l.modulate.a = clampf(1.0 - 0.15 * float(age), 0.4, 1.0)
-		_log_box.add_child(l)
-	if shown == 0:
-		_log_box.add_child(UITheme.label("", "Small"))
+		_log.append({"text": str(lines[i]), "age": 0.0})
+	while _log.size() > LOG_LINES:
+		_log.pop_front()
+	_rebuild_log()
+
+
+func _rebuild_log() -> void:
+	for c in _log_box.get_children():
+		_log_box.remove_child(c)
+		c.queue_free()
+	for e in _log:
+		var line: PanelContainer = _log_line(str(e["text"]))
+		line.modulate.a = _log_alpha(float(e["age"]))
+		_log_box.add_child(line)
+
+
+func _log_alpha(age: float) -> float:
+	return clampf((LOG_LIFE - age) / LOG_FADE, 0.0, 1.0)
+
+
+func _log_line(text: String) -> PanelContainer:
+	## One crew line on its own dark translucent backing. The backing is part of the line's
+	## PanelContainer, so its alpha fades with the text. Width fits the text up to LOG_W.
+	var pc := PanelContainer.new()
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pc.add_theme_stylebox_override("panel", UITheme.box(Color(0.03, 0.05, 0.08, 0.74), Color(0.55, 0.42, 0.22, 0.55), 6, 3, 1))
+	var natural: float = ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var l: Label = UITheme.label(text, "")
+	l.custom_minimum_size = Vector2(minf(natural, LOG_W - 14.0), 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pc.add_child(l)
+	return pc
 
 
 func _sync_legend() -> void:
 	var sel = g.selected()
-	if sel == null:
+	if sel == null or _legend_left <= 0.0:
 		_legend.visible = false
 		return
 	_legend.visible = true
-	_legend_label.text = "%s, duty: %s.\n%s" % [sel.name, duty_words(String(sel.duty)), KEYS_TEXT]
+	_legend_label.text = "%s, duty: %s.   %s" % [sel.name, duty_words(String(sel.duty)), KEYS_TEXT]
+
+
+func legend_visible() -> bool:
+	return _legend != null and _legend.visible
 
 
 func contains_point(p: Vector2) -> bool:
@@ -256,6 +325,7 @@ func contains_point(p: Vector2) -> bool:
 
 func _pick(s) -> void:
 	picks += 1
+	_legend_left = LEGEND_SECS
 	if orders != null and orders.has_method("select"):
 		orders.select(s)
 		return

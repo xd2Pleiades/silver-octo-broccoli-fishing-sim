@@ -9,7 +9,7 @@ extends CanvasLayer
 ## pass it through, so clicks reach the 3D scene.
 
 const HINT_TIME := 60.0
-const HINT_TEXT := "L starts an automatic fishing trip. Click a man to give him orders."
+const HINT_TEXT := "L starts an automatic fishing trip. Click a man to give him orders. F5 shows or hides the key list."
 const STRIP_TEXT := "L auto fishing  P set  J haul  C chart\nF1 sheet  1-7 duty  Tab next man\nX Z Space in a fight  F5 hide"
 
 var main = null
@@ -33,6 +33,7 @@ var strip: PanelContainer
 var _root: Control
 var _ui_time: float = 0.0
 var _strip_on: bool = true
+var _hint_done: bool = false
 
 
 func setup(p_main) -> void:
@@ -52,9 +53,8 @@ func _init() -> void:
 	crew_panel = CrewPanel.new()
 	_root.add_child(crew_panel)
 	fight = FightPanel.new()
-	fight.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
-	fight.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_root.add_child(fight)
+	# Inside the top right stack, under the date plate: it cannot cover a plate.
+	hud.right_stack.add_child(fight)
 	bubbles = CrewBubbles.new()
 	_root.add_child(bubbles)
 
@@ -178,6 +178,7 @@ func handle_input(event: InputEvent) -> bool:
 func sync(delta: float) -> void:
 	_ui_time += delta
 	_refresh_refs()
+	crew_panel.tick(delta)
 	if game == null:
 		return
 	if bool(game.auction_active):
@@ -194,8 +195,96 @@ func sync(delta: float) -> void:
 	sheet.sync(game, delta)
 	auction.sync(game)
 	_sync_game_over()
-	var hint_on: bool = _ui_time < HINT_TIME and crew_panel.picks == 0 and not panel_open() and not bool(game.game_over)
-	hud.set_hint(HINT_TEXT, hint_on)
+	# The start hint ends after the first order or after a minute, and never comes back.
+	# The controls strip goes with it; F5 brings it back.
+	if not _hint_done and (_ui_time >= HINT_TIME or _has_order()):
+		_hint_done = true
+		set_strip_visible(false)
+	hud.set_hint(HINT_TEXT, not _hint_done and not panel_open() and not bool(game.game_over))
+
+
+func _has_order() -> bool:
+	## True once the player has given an order: auto fishing, the line put out, a charted course
+	## or the anchor. Sailor duties are left out: the sim also sets some of them by itself.
+	if game == null or game.line == null:
+		return false
+	if bool(game.line.auto) or int(game.line.phase) != Data.IDLE:
+		return true
+	if not game.world.route_waypoints.is_empty():
+		return true
+	return bool(game.anchor_deployed)
+
+
+func hint_visible() -> bool:
+	return hud.hint_visible()
+
+
+func plates() -> Array:
+	## Top-level visible plates of the HUD: the ones a player can see. Nested panels are not listed.
+	var out: Array = []
+	for root in [hud, crew_panel]:
+		_collect_plates(root, out)
+	return out
+
+
+func gap_violations(min_gap: float) -> Array:
+	## Pairs of visible HUD plates closer than min_gap px in both directions at once. Two plates
+	## side by side with a gap of min_gap or more are fine; a plate at a corner needs the same.
+	var ps: Array = plates()
+	var pairs: Array = []
+	for i in range(ps.size()):
+		for j in range(i + 1, ps.size()):
+			var a: Rect2 = (ps[i] as Control).get_global_rect().grow(min_gap - 1.0)
+			var b: Rect2 = (ps[j] as Control).get_global_rect()
+			var r: Rect2 = a.intersection(b)
+			if r.size.x > 0.0 and r.size.y > 0.0:
+				pairs.append([ps[i].name, ps[j].name])
+	return pairs
+
+
+func _collect_plates(node: Node, out: Array) -> void:
+	for c in node.get_children():
+		if c is PanelContainer and (c as Control).is_visible_in_tree():
+			out.append(c)
+		elif c is Control and not (c is CrewBubbles):
+			_collect_plates(c, out)
+
+
+func coverage_share(screen: Vector2) -> float:
+	## Share of the screen covered by visible HUD plates (no panel open). Counts the union of the
+	## plates, not their sum, so a plate inside another is counted once. Sampled every 4 px.
+	var rects: Array = []
+	for p in plates():
+		rects.append((p as Control).get_global_rect())
+	var hit: int = 0
+	var total: int = 0
+	var y: float = 2.0
+	while y < screen.y:
+		var x: float = 2.0
+		while x < screen.x:
+			total += 1
+			var pt := Vector2(x, y)
+			for r in rects:
+				if (r as Rect2).has_point(pt):
+					hit += 1
+					break
+			x += 4.0
+		y += 4.0
+	return float(hit) / maxf(1.0, float(total))
+
+
+func overlapping_plates() -> Array:
+	## Pairs of visible HUD plates whose rectangles overlap (more than 1 px each way).
+	var ps: Array = plates()
+	var pairs: Array = []
+	for i in range(ps.size()):
+		for j in range(i + 1, ps.size()):
+			var a: Rect2 = (ps[i] as Control).get_global_rect()
+			var b: Rect2 = (ps[j] as Control).get_global_rect()
+			var r: Rect2 = a.intersection(b)
+			if r.size.x > 1.0 and r.size.y > 1.0:
+				pairs.append([ps[i].name, ps[j].name])
+	return pairs
 
 
 func _sync_game_over() -> void:

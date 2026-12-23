@@ -163,7 +163,7 @@ func sync(delta: float, hour: float, daylight: float, weather, camera_pos: Vecto
 	_env.fog_sky_affect = clampf(fog * 1.1, 0.0, 1.0)
 	_env.fog_density = 3.9 / vis
 	_env.fog_light_color = horizon_color
-	_env.ambient_light_energy = 0.35 + 0.3 * daylight - 0.15 * storm + 1.0 * flash
+	_env.ambient_light_energy = 0.5 + 0.25 * daylight + 1.0 * flash
 
 	# Rain: slanted by the wind, around the camera.
 	var slant := wind * 0.35

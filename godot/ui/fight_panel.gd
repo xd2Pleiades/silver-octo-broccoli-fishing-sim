@@ -5,14 +5,13 @@ extends PanelContainer
 
 const SAFE_LO := 0.35
 const SAFE_HI := 0.80
-const BAR_W := 300.0
+const BAR_W := 196.0
 
 var _name: Label
 var _tension: TensionBar
 var _tension_text: Label
 var _strength: ProgressBar
 var _stamina: ProgressBar
-var _keys: Label
 
 
 class TensionBar extends Control:
@@ -41,16 +40,18 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size = Vector2(BAR_W + 24.0, 0)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(v)
-	v.add_child(UITheme.label("FISH ON", "Head"))
-	_name = UITheme.label("", "Big")
+	_name = UITheme.label("", "Head")
+	_name.clip_text = false
+	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_name)
-	v.add_child(UITheme.label("Tension: keep the needle in the green", ""))
 	_tension = TensionBar.new()
 	v.add_child(_tension)
 	_tension_text = UITheme.label("", "Small")
+	_tension_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tension_text.clip_text = false
 	v.add_child(_tension_text)
 	v.add_child(UITheme.label("Fish strength", ""))
 	_strength = _bar(1.5)
@@ -58,8 +59,6 @@ func _init() -> void:
 	v.add_child(UITheme.label("Line stamina", ""))
 	_stamina = _bar(1.0)
 	v.add_child(_stamina)
-	_keys = UITheme.wrap_label("", "Small", BAR_W)
-	v.add_child(_keys)
 
 
 func _bar(max_v: float) -> ProgressBar:
@@ -79,15 +78,14 @@ func sync(game) -> void:
 	visible = f != null
 	if f == null:
 		return
-	_name.text = str(f.name).capitalize()
+	_name.text = "FISH ON: %s" % str(f.name).capitalize()
 	_tension.tension = clampf(float(f.tension), 0.0, 1.0)
 	_tension.queue_redraw()
 	var zone: String = "in the green"
 	if _tension.tension < SAFE_LO:
-		zone = "slack: hold X to take it in"
+		zone = "slack, hold X"
 	elif _tension.tension > SAFE_HI:
-		zone = "too tight: hold Z to ease"
+		zone = "too tight, hold Z"
 	_tension_text.text = "Tension %s, %s" % [UITheme.pct(_tension.tension), zone]
 	_strength.value = clampf(float(f.strength), 0.0, 1.5)
 	_stamina.value = clampf(float(f.stamina), 0.0, 1.0)
-	_keys.text = "Hold X to tighten, Z to ease, Space to brake."

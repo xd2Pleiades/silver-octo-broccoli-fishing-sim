@@ -1,6 +1,8 @@
 extends Node3D
-## Demo for GameUI. Args after "--": output png path, then view: hud, menu, chart, auction, crew or
-## help. Shows the view over a plain sea-coloured background with no crew view, so no bubbles.
+## Demo for GameUI. Args after "--": output png path, then view: hud, menu, chart, auction, crew,
+## help or fight, then optionally "bright" for a light sea behind the HUD. Shows the view over a
+## plain sea-coloured background with no crew view, so no bubbles. Prints the share of the screen
+## the HUD covers with no panel open, and any HUD plates that overlap.
 
 class StubMain extends Node3D:
 	var game = null
@@ -22,11 +24,12 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else _out
 	_view = args[1] if args.size() > 1 else _view
+	var bright: bool = args.size() > 2 and args[2] == "bright"
 	var bg := CanvasLayer.new()
 	bg.layer = -1
 	add_child(bg)
 	var sea := ColorRect.new()
-	sea.color = Color(0.20, 0.33, 0.39)
+	sea.color = Color(0.74, 0.82, 0.84) if bright else Color(0.20, 0.33, 0.39)
 	sea.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sea.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(sea)
@@ -106,6 +109,10 @@ func _prepare_view(g) -> void:
 			ui.open_sheet(1)
 		"help":
 			ui.open_sheet(2)
+		"fight":
+			var Fight = load("res://sim/fight.gd")
+			g.line.fight = Fight.new({"name": "albacore", "pos": Vector2.ZERO})
+			ui.sync(0.016)
 		_:
 			pass
 
@@ -131,6 +138,12 @@ func _process(delta: float) -> void:
 	_frames += 1
 	ui.sync(delta)
 	if _frames == 8:
+		var screen: Vector2 = get_viewport().get_visible_rect().size
+		print("HUD coverage %.1f%% of %dx%d with no panel open" % [100.0 * ui.coverage_share(screen), screen.x, screen.y])
+		print("overlapping HUD plates: ", ui.overlapping_plates())
+		print("plates closer than 12 px: ", ui.gap_violations(12.0))
+		for pl in ui.plates():
+			print("  plate %s at %s size %s" % [pl.name, (pl as Control).get_global_rect().position, (pl as Control).size])
 		DirAccess.make_dir_recursive_absolute(_out.get_base_dir())
 		var img: Image = get_viewport().get_texture().get_image()
 		img.save_png(_out)

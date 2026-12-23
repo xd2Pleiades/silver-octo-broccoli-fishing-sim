@@ -6,9 +6,10 @@ extends Control
 ## Every text is set from the simulation each frame. Nothing here takes the mouse.
 
 const MARGIN := 12.0
-const LEFT_W := 310.0
-const RIGHT_W := 300.0
-const CENTRE_W := 340.0
+const LEFT_W := 300.0
+const RIGHT_W := 220.0
+const CENTRE_W := 260.0
+const GAP := 12.0
 
 var g = null
 var orders = null
@@ -50,7 +51,7 @@ class Compass extends Control:
 	var wind_speed: float = 0.0
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(112, 112)
+		custom_minimum_size = Vector2(76, 76)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
@@ -69,17 +70,20 @@ class Compass extends Control:
 			var dn: Vector2 = Vector2(sin(bn), -cos(bn))
 			var letter: String = ["N", "E", "S", "W"][i]
 			var col: Color = UITheme.DANGER if i == 0 else UITheme.CREAM
-			draw_string(font, c + dn * (r - 20.0) + Vector2(-6.0, 6.0), letter,
-					HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
+			# Letters scale with the dial, and sit well inside the ticks so they do not collide.
+			var fs: int = maxi(9, int(round(r * 0.34)))
+			var lp: Vector2 = c + dn * (r * 0.6)
+			draw_string(font, lp + Vector2(-float(fs) * 0.35, float(fs) * 0.35), letter,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 		# Bow mark: the ship points up the rose.
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.62), c + Vector2(-7, 8), c + Vector2(7, 8)]),
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.42), c + Vector2(-5, 6), c + Vector2(5, 6)]),
 				UITheme.BRASS)
 		# Wind arrow points where the wind blows to, relative to the bow.
 		if wind_speed > 0.0:
 			var blow: float = deg_to_rad(fposmod(wind_from_deg + 180.0, 360.0) - heading_deg)
 			var wd: Vector2 = Vector2(sin(blow), -cos(blow))
-			var tip: Vector2 = c + wd * (r * 0.72)
-			var tail: Vector2 = c - wd * (r * 0.18)
+			var tip: Vector2 = c + wd * (r * 0.4)
+			var tail: Vector2 = c - wd * (r * 0.1)
 			draw_line(tail, tip, UITheme.WARN, 3.0)
 			var side: Vector2 = Vector2(-wd.y, wd.x)
 			draw_colored_polygon(PackedVector2Array([tip, tip - wd * 10.0 + side * 6.0, tip - wd * 10.0 - side * 6.0]),
@@ -95,7 +99,7 @@ func _init() -> void:
 func _stack(preset: int, grow_h: int, grow_v: int) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", int(GAP))
 	v.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, int(MARGIN))
 	v.grow_horizontal = grow_h
 	v.grow_vertical = grow_v
@@ -104,30 +108,47 @@ func _stack(preset: int, grow_h: int, grow_v: int) -> VBoxContainer:
 
 
 func _build() -> void:
-	# Top left: ship readouts.
+	# Top left: ship readouts, state chips, and water on board (only when there is some).
 	var left: VBoxContainer = _stack(Control.PRESET_TOP_LEFT, Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
 	left_stack = left
 	var p1: PanelContainer = UITheme.plate(LEFT_W)
 	left.add_child(p1)
 	var v1 := VBoxContainer.new()
+	v1.add_theme_constant_override("separation", 2)
 	p1.add_child(v1)
-	speed_label = _row(v1, "Big")
-	heading_label = _row(v1)
+	var row1 := HBoxContainer.new()
+	row1.add_theme_constant_override("separation", 14)
+	v1.add_child(row1)
+	speed_label = _row(row1, "Big")
+	speed_label.clip_text = false
+	heading_label = _row(row1, "Small")
+	heading_label.clip_text = false
+	heading_label.size_flags_vertical = Control.SIZE_SHRINK_END
 	sea_label = _row(v1)
-	depth_label = _row(v1)
-	water_label = _row(v1)
-	engine_label = _row(v1)
-	anchor_label = _row(v1)
-	dock_label = _row(v1)
-	_flood_plate = UITheme.plate(LEFT_W, "")
+	var row3 := HBoxContainer.new()
+	row3.add_theme_constant_override("separation", 14)
+	v1.add_child(row3)
+	depth_label = _row(row3)
+	depth_label.clip_text = false
+	water_label = _row(row3)
+	water_label.clip_text = false
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", 6)
+	chips.add_theme_constant_override("v_separation", 4)
+	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v1.add_child(chips)
+	engine_label = _chip(chips)
+	anchor_label = _chip(chips)
+	dock_label = _chip(chips)
+	_flood_plate = UITheme.plate(LEFT_W)
 	_flood_plate.visible = false
 	left.add_child(_flood_plate)
-	flood_label = UITheme.label("", "Danger")
-	flood_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	flood_label = UITheme.wrap_label("", "Danger", LEFT_W - 20.0)
 	_flood_plate.add_child(flood_label)
 
-	# Top centre: compass, line stage, hint.
+	# Top centre: compact compass with wind, the line stage at its natural width, the hint.
 	var centre: VBoxContainer = _stack(Control.PRESET_CENTER_TOP, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
+	centre_stack = centre
 	var p2: PanelContainer = UITheme.plate(CENTRE_W)
 	centre.add_child(p2)
 	var h2 := HBoxContainer.new()
@@ -136,49 +157,94 @@ func _build() -> void:
 	compass = Compass.new()
 	h2.add_child(compass)
 	var v2 := VBoxContainer.new()
-	v2.custom_minimum_size = Vector2(190, 0)
+	v2.add_theme_constant_override("separation", 2)
 	h2.add_child(v2)
 	compass_label = _row(v2, "Big")
-	wind_label = _row(v2)
-	var p3: PanelContainer = UITheme.plate(CENTRE_W)
-	centre.add_child(p3)
+	compass_label.clip_text = false
+	wind_label = _row(v2, "Small")
+	wind_label.clip_text = false
+	_line_plate = UITheme.plate(0.0)
+	centre.add_child(_line_plate)
 	var v3 := VBoxContainer.new()
-	p3.add_child(v3)
+	_line_plate.add_child(v3)
 	line_label = _row(v3, "Head")
+	line_label.clip_text = false
+	line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line_label.custom_minimum_size = Vector2(CENTRE_W + 40.0, 0)
 	line_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	trip_label = _row(v3, "Small")
+	trip_label.clip_text = false
 	trip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var p4: PanelContainer = UITheme.plate(CENTRE_W + 180.0)
-	p4.visible = false
-	centre.add_child(p4)
-	hint_label = UITheme.wrap_label("", "", CENTRE_W + 160.0)
+	_hint_plate = UITheme.plate(0.0)
+	_hint_plate.visible = false
+	centre.add_child(_hint_plate)
+	hint_label = _row(_hint_plate)
+	hint_label.clip_text = false
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	p4.add_child(hint_label)
-	_hint_plate = p4
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.custom_minimum_size = Vector2(CENTRE_W + 40.0, 0)
 
-	# Top right: cash, stores, date and clock.
+	# Top right: cash, stores and catch, date, clock and time speed.
 	var right: VBoxContainer = _stack(Control.PRESET_TOP_RIGHT, Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
+	right_stack = right
 	var p5: PanelContainer = UITheme.plate(RIGHT_W)
 	right.add_child(p5)
 	var v5 := VBoxContainer.new()
 	p5.add_child(v5)
-	cash_label = _row(v5, "Big")
-	earned_label = _row(v5, "Small")
+	var cash_row := HBoxContainer.new()
+	cash_row.add_theme_constant_override("separation", 8)
+	v5.add_child(cash_row)
+	cash_label = _row(cash_row, "Big")
+	cash_label.clip_text = false
+	earned_label = _row(cash_row, "Small")
+	earned_label.clip_text = false
+	earned_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	earned_label.size_flags_vertical = Control.SIZE_SHRINK_END
 	var p6: PanelContainer = UITheme.plate(RIGHT_W)
 	right.add_child(p6)
 	var v6 := VBoxContainer.new()
 	p6.add_child(v6)
-	fuel_label = _row(v6)
-	ice_label = _row(v6)
-	bait_label = _row(v6)
-	fish_label = _row(v6)
+	fuel_label = _wrap_row(v6)
+	ice_label = _wrap_row(v6)
+	bait_label = _wrap_row(v6)
+	fish_label = _wrap_row(v6)
 	var p7: PanelContainer = UITheme.plate(RIGHT_W)
 	right.add_child(p7)
 	var v7 := VBoxContainer.new()
 	p7.add_child(v7)
-	date_label = _row(v7, "Head")
-	clock_label = _row(v7)
-	speed_mode_label = _row(v7)
+	# Date and speed on the first row, day and clock on the second.
+	var date_row := HBoxContainer.new()
+	date_row.add_theme_constant_override("separation", 10)
+	v7.add_child(date_row)
+	date_label = _row(date_row, "Head")
+	date_label.clip_text = false
+	speed_mode_label = _wrap_row(date_row, "Small")
+	speed_mode_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clock_label = _wrap_row(v7)
+
+
+func _wrap_row(parent: Control, variation: String = "") -> Label:
+	## A label that wraps inside the plate instead of pushing it wider.
+	var l: Label = _row(parent, variation)
+	l.clip_text = false
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _chip(parent: Control) -> Label:
+	## A small state chip: a dark plate with one label.
+	var c := PanelContainer.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_theme_stylebox_override("panel", UITheme.box(Color(0.10, 0.15, 0.22, 0.95), UITheme.NAVY_DIM, 4, 3, 1))
+	var l: Label = UITheme.label("", "Small")
+	c.add_child(l)
+	parent.add_child(c)
+	return l
+
+
+var _line_plate: PanelContainer = null
+var centre_stack: VBoxContainer = null
+var right_stack: VBoxContainer = null
 
 
 func _row(parent: Control, variation: String = "") -> Label:
@@ -194,6 +260,10 @@ func set_hint(text: String, on: bool) -> void:
 		return
 	hint_label.text = text
 	_hint_plate.visible = on and text != ""
+
+
+func hint_visible() -> bool:
+	return _hint_plate != null and _hint_plate.visible
 
 
 func sync(_delta: float) -> void:
@@ -246,14 +316,14 @@ func sync(_delta: float) -> void:
 	trip_label.visible = trip != ""
 	# Stores.
 	cash_label.text = UITheme.yen(g.cash)
-	earned_label.text = "Total earned %s" % UITheme.yen(g.earned)
-	fuel_label.text = "Fuel %d of %d L  (%s)" % [int(round(g.fuel)), int(Data.FUEL_CAP), UITheme.pct(g.fuel / Data.FUEL_CAP)]
+	earned_label.text = "earned %s" % UITheme.yen(g.earned)
+	fuel_label.text = "Fuel %d/%d L (%s)" % [int(round(g.fuel)), int(Data.FUEL_CAP), UITheme.pct(g.fuel / Data.FUEL_CAP)]
 	ice_label.text = "Ice %d of %d" % [int(round(g.ice)), int(Data.ICE_CAP)]
 	bait_label.text = "Bait %d, using %s" % [int(round(g.bait_total())), g.bait_sel]
 	var value: float = 0.0
 	for c in g.hold:
 		value += float(c.sale_value()) * float(g.market)
-	fish_label.text = "Fish in hold %d, about %s" % [g.hold.size(), UITheme.yen(value)]
+	fish_label.text = "Fish %d, about %s" % [g.hold.size(), UITheme.yen(value)]
 	date_label.text = w.calendar_date_text()
 	clock_label.text = w.clock_text()
 	var speed_x: int = _timescale()
@@ -280,7 +350,7 @@ static func line_stage_text(game) -> String:
 	var n: int = ln.pts.size()
 	var text: String
 	if ln.fight != null:
-		text = "Fighting a %s, %d hooks in the water" % [ln.fight.name, n]
+		text = "Fighting %s, %d hooks in the water" % [UITheme.with_article(str(ln.fight.name)), n]
 	elif ln.phase == Data.SETTING:
 		text = "Setting, %d hooks out" % n
 	elif ln.phase == Data.SOAKING:

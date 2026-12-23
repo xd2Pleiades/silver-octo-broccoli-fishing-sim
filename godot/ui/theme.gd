@@ -154,6 +154,12 @@ static func plate(width: float, variation: String = "") -> PanelContainer:
 	return p
 
 
+static func with_article(name: String) -> String:
+	## "an albacore", "a yellowfin": the article for a fish or other common noun.
+	var first: String = name.substr(0, 1).to_lower()
+	return ("an " if first in ["a", "e", "i", "o", "u"] else "a ") + name
+
+
 static func yen(v: float) -> String:
 	## Whole yen with thousands separators, e.g. Y25,000 shown as the yen sign.
 	var n: int = int(round(v))

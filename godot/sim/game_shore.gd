@@ -492,8 +492,8 @@ func _recall_shore_leave(departure: bool = false) -> void:
 		if captain != null:
 			captain.selected = true
 	if not returned.is_empty():
-		crew.say("Dockmaster: %d crewman%s recalled from shore leave. All hands aboard." %
-				[returned.size(), "" if returned.size() == 1 else "s"])
+		crew.say("Dockmaster: %d %s recalled from shore leave. All hands aboard." %
+				[returned.size(), "crewman" if returned.size() == 1 else "crewmen"])
 
 
 # --- hold, ice and stow ---

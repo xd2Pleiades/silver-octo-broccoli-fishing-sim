@@ -19,6 +19,7 @@ var _summary_shown: bool = false
 
 var _fish_box: VBoxContainer
 var _offer_box: VBoxContainer
+var _offer_hint: Label
 var _total_label: Label
 var _keep_btn: Button
 var _accept_btn: Button
@@ -41,7 +42,8 @@ func _init() -> void:
 	_fish_box.add_theme_constant_override("separation", 4)
 	v.add_child(_fish_box)
 
-	v.add_child(UITheme.label("Offers. Press 1 to 4 to sell to that buyer.", "InkSmall"))
+	_offer_hint = UITheme.label("Offers. Press 1 to 4 to sell to that buyer.", "InkSmall")
+	v.add_child(_offer_hint)
 	_offer_box = VBoxContainer.new()
 	_offer_box.add_theme_constant_override("separation", 6)
 	v.add_child(_offer_box)
@@ -122,6 +124,7 @@ func _show_auction(game) -> void:
 	_continue_btn.visible = false
 	_fish_box.visible = true
 	_offer_box.visible = true
+	_offer_hint.visible = true
 	_keep_btn.visible = true
 	_accept_btn.visible = true
 	var n: int = game.hold.size()
@@ -169,6 +172,7 @@ func _show_summary() -> void:
 	visible = true
 	_fish_box.visible = false
 	_offer_box.visible = false
+	_offer_hint.visible = false
 	_keep_btn.visible = false
 	_accept_btn.visible = false
 	_total_label.text = ""
