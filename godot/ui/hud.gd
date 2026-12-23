@@ -328,7 +328,7 @@ func sync(_delta: float) -> void:
 	clock_label.text = w.clock_text()
 	var speed_x: int = _timescale()
 	if g.auction_active:
-		speed_mode_label.text = "Speed x%d  PAUSED for the auction" % speed_x
+		speed_mode_label.text = "Speed x%d  PAUSED" % speed_x
 	else:
 		speed_mode_label.text = "Speed x%d" % speed_x
 

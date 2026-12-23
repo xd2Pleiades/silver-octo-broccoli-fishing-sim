@@ -3,6 +3,10 @@ extends Node3D
 ## The mainline as a smooth rope through game.line.pts, the floats that bob on the sea, snoods
 ## with their hooks, and the hooked fish alongside during a fight. Rebuilt each frame into reused
 ## ImmediateMeshes and pooled nodes, in world metres. Reads the simulation only.
+##
+## While setting, the rope runs from the stern roller to the point paid out last; while hauling, from
+## the hauler over the starboard rail to the head. While soaking the line floats free of the ship.
+## The run from the ship goes round the hull (CLEAR_M out); the rest of the line passes under the keel.
 
 ## Metres drawn per unit of line depth z. The sim's hook depth is z * Data.DEPTH_M (0.4 m); this
 ## smaller scale keeps the sag visible without making the mainline hang to the bottom.
@@ -12,6 +16,17 @@ const RING := 6
 const SUB := 4                   # smoothing steps between two line points
 const SNOOD_M := 1.6             # snood length below the mainline, metres
 const BOB_AMP := 0.12            # float bob height, metres
+const RAIL_H := 0.9              # height of the rail blocks the rope runs over, metres
+const CLEAR_M := 2.0             # waypoints keep this far outside the hull outline, metres
+const START_OUT_M := 0.4         # the rope starts this far outboard of the rail, metres
+const HAUL_TOP_M := 1.35         # top of the hauler drum, where the mainline leaves it, metres
+const SAG_MIN_M := 0.25          # the run from the rail to the first float dips at least this far
+const SAG_PER_M := 0.12          # and this much per metre of run
+const SAG_STEPS := 8             # points that make the dip smooth
+const HOOKED_OFF_M := 1.2        # the hooked fish is this far off the float, metres
+const NEAR_ROLLER_M := 2.5       # line points closer to the stern roller than this are not drawn yet
+const UNDER_KEEL_Y := -3.8       # rope under the ship passes this low, below the keel, metres
+const HOOKED_SINK_M := -0.05       # and its centre this far under the surface (negative: awash), metres
 const ROPE_COLOUR := Color("#6e5a3c")
 const SNOOD_COLOUR := Color("#d8d2c4")
 
@@ -23,8 +38,30 @@ var _snood_mat: StandardMaterial3D = StandardMaterial3D.new()
 var _floats: Array = []          # pool of buoy Node3D
 var _hooks: Array = []           # pool of hook Node3D
 var _hooked: Node3D = null       # the fish alongside the hauler
+var _rail_idx := 0               # index in the chain of the point on the rail
 var _hooked_for = null           # the line point it is on
 var _time := 0.0
+var _hull: PackedVector2Array = PackedVector2Array()
+var _corners: Array = []         # four points outside the hull box, sim deck units
+var _seqs: Array = []            # corner orders to try: single corners, then pairs, then triples
+
+## Rope samples of the last sync, in ship-local metres. The tests check them against the hull.
+var last_samples_local: Array = []
+var last_chain: Array = []           # the rope's points of the last sync, in world metres
+
+
+func _init() -> void:
+	for i in 4:
+		_seqs.append([i])
+	for i in 4:
+		for j in 4:
+			if i != j:
+				_seqs.append([i, j])
+	for i in 4:
+		for j in 4:
+			for k in 4:
+				if i != j and j != k and i != k:
+					_seqs.append([i, j, k])
 
 
 func setup(game) -> void:
@@ -50,15 +87,15 @@ func sync(delta: float, ship_xform: Transform3D, sea) -> void:
 	var pts: Array = line.pts
 	_rope_im.clear_surfaces()
 	_snood_im.clear_surfaces()
+	last_samples_local = []
 	if pts.is_empty():
 		_hide_pool()
-		_sync_hooked(null, sea)
+		_sync_hooked(null, sea, [], ship_xform)
 		return
-
-	var world_pts: Array = [_start_point(ship_xform)]
-	for p in pts:
-		world_pts.append(_point_m(p, sea))
-	_draw_rope(world_pts)
+	_set_hull()
+	var chain: Array = _chain(pts, ship_xform, sea)
+	last_chain = chain
+	_draw_rope(chain, ship_xform)
 	_draw_snoods(pts, sea)
 	_place_floats(pts, sea)
 	var hooked = null
@@ -66,18 +103,136 @@ func sync(delta: float, ship_xform: Transform3D, sea) -> void:
 		hooked = line.fight.hook
 	elif line.gaff != null:
 		hooked = line.gaff.get("hook", null)
-	_sync_hooked(hooked, sea, pts)
+	_sync_hooked(hooked, sea, pts, ship_xform)
 
 
-## Where the mainline leaves the ship: the hauler on the starboard quarter while hauling, the
-## stern roller otherwise. Ship-local metres, then world.
-func _start_point(ship_xform: Transform3D) -> Vector3:
+## The hull outline and four corners of its box, pushed out by CLEAR_M.
+func _set_hull() -> void:
 	var ship = _g.ship
-	var local := Vector3(-ship.length * 0.5 * Data.U, 0.9, 0.0)
-	if _g.line.phase == Data.HAULING:
-		var c: Vector2 = ship.hauler.get_center()
-		local = Vector3(c.x * Data.U, 0.8, c.y * Data.U)
-	return ship_xform * local
+	_hull = ship.hull
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for p in _hull:
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	var m: float = CLEAR_M / Data.U
+	_corners = [Vector2(lo.x - m, lo.y - m), Vector2(hi.x + m, lo.y - m),
+			Vector2(hi.x + m, hi.y + m), Vector2(lo.x - m, hi.y + m)]
+
+
+## The rope's points in world metres, starting at the ship while the line is attached to it.
+func _chain(pts: Array, ship_xform: Transform3D, sea) -> Array:
+	## Routing works in ship-local deck units, the frame of the hull outline.
+	var ship = _g.ship
+	var inv: Transform3D = ship_xform.affine_inverse()
+	var phase: int = _g.line.phase
+	var out: Array = []
+	var last = null                  # the previous point in deck units; null before the first one
+	var order: Array = pts
+	_rail_idx = -1
+	if phase == Data.HAULING:
+		# From the top of the drum, over the rail.
+		var hc: Vector2 = ship.hauler.get_center()
+		out.append(ship_xform * Vector3(hc.x * Data.U, HAUL_TOP_M, hc.y * Data.U))
+		last = Vector2(hc.x, float(ship.beam) * 0.5 + START_OUT_M / Data.U)
+		_rail_idx = 1
+	elif phase == Data.SETTING:
+		last = Vector2(-float(ship.length) * 0.5 - START_OUT_M / Data.U, 0.0)
+		_rail_idx = 0
+		order = pts.duplicate()
+		order.reverse()              # new points are added at the end of the list
+		# A point just dropped at the roller would bend the rope back into the stern.
+		while order.size() > 1 and _g.world.deck_of(order[0]["pos"]).distance_to(last) < NEAR_ROLLER_M / Data.U:
+			order.pop_front()
+	if last != null:
+		out.append(ship_xform * Vector3(last.x * Data.U, RAIL_H, last.y * Data.U))
+	for i in order.size():
+		var pw: Vector3 = _point_m(order[i], sea)
+		var lp: Vector3 = inv * pw
+		var d := Vector2(lp.x / Data.U, lp.z / Data.U)
+		var inside: bool = Geometry2D.is_point_in_polygon(d, _hull)
+		if i == 0 and last != null:
+			if inside:
+				d = _outside(d)
+				pw = ship_xform * Vector3(d.x * Data.U, lp.y, d.y * Data.U)
+			for w in _route(last, d):
+				out.append(_water_m(w, ship_xform, sea))
+		else:
+			if last != null:
+				for h in _hull_hits(last, d):
+					out.append(ship_xform * Vector3(h.x * Data.U, UNDER_KEEL_Y, h.y * Data.U))
+			if inside:
+				pw = ship_xform * Vector3(lp.x, minf(lp.y, UNDER_KEEL_Y), lp.z)
+		out.append(pw)
+		last = d
+	return out
+
+
+## Where the run a-b meets the hull outline, nearest to a first, just outside it, in deck units.
+func _hull_hits(a: Vector2, b: Vector2) -> Array:
+	var hits: Array = []
+	var n: int = _hull.size()
+	for i in n:
+		var h = Geometry2D.segment_intersects_segment(a, b, _hull[i], _hull[(i + 1) % n])
+		if h != null:
+			hits.append(h)
+	hits.sort_custom(func(p, q): return a.distance_squared_to(p) < a.distance_squared_to(q))
+	return hits
+
+
+## The nearest point on the expanded hull box, for a point that lies inside the hull outline.
+func _outside(d: Vector2) -> Vector2:
+	var lo: Vector2 = _corners[0]
+	var hi: Vector2 = _corners[2]
+	var best := Vector2(lo.x, d.y)
+	var best_d: float = d.x - lo.x
+	var cands: Array = [[hi.x - d.x, Vector2(hi.x, d.y)], [d.y - lo.y, Vector2(d.x, lo.y)], [hi.y - d.y, Vector2(d.x, hi.y)]]
+	for c in cands:
+		if float(c[0]) < best_d:
+			best_d = float(c[0])
+			best = c[1]
+	return best
+
+
+## A point of the deck plane on the water, in world metres.
+func _water_m(d: Vector2, ship_xform: Transform3D, sea) -> Vector3:
+	var w: Vector3 = ship_xform * Vector3(d.x * Data.U, 0.0, d.y * Data.U)
+	if sea != null:
+		w.y = sea.height_at(Vector2(w.x, w.z))
+	return w
+
+
+## Waypoints (sim deck units) that take a straight run from a to b round the outside of the hull.
+## Empty when the straight run is clear.
+func _route(a: Vector2, b: Vector2) -> Array:
+	if not _crosses(a, b):
+		return []
+	var best: Array = []
+	var best_len := INF
+	for seq in _seqs:
+		var path: Array = [a]
+		for k in seq:
+			path.append(_corners[k])
+		path.append(b)
+		var ok := true
+		var total := 0.0
+		for i in range(path.size() - 1):
+			if _crosses(path[i], path[i + 1]):
+				ok = false
+				break
+			total += path[i].distance_to(path[i + 1])
+		if ok and total < best_len:
+			best_len = total
+			best = path.slice(1, path.size() - 1)
+	return best
+
+
+func _crosses(a: Vector2, b: Vector2) -> bool:
+	var n: int = _hull.size()
+	for i in n:
+		if Geometry2D.segment_intersects_segment(a, b, _hull[i], _hull[(i + 1) % n]) != null:
+			return true
+	return false
 
 
 ## A line point in world metres: on the sea surface, sunk by its depth.
@@ -91,19 +246,42 @@ func _point_m(p: Dictionary, sea) -> Vector3:
 	return Vector3(x, surf - float(p["z"]) * DEPTH_SCALE, z)
 
 
-func _draw_rope(world_pts: Array) -> void:
-	var n: int = world_pts.size()
+## Puts a smooth dip into the first run from the rail: points on a quadratic curve that sags below
+## the straight line. The plan view of the run is unchanged, so it stays outside the hull.
+func _sag(chain: Array) -> Array:
+	if _rail_idx < 0 or chain.size() < _rail_idx + 2:
+		return chain
+	var a: Vector3 = chain[_rail_idx]
+	var b: Vector3 = chain[_rail_idx + 1]
+	var run: float = Vector2(b.x - a.x, b.z - a.z).length()
+	var sag: float = clampf(SAG_PER_M * run, SAG_MIN_M, 1.5)
+	var mid: Vector3 = (a + b) * 0.5
+	var ctrl: Vector3 = mid + Vector3(0.0, -2.0 * sag, 0.0)
+	var out: Array = chain.slice(0, _rail_idx + 1)
+	for k in range(1, SAG_STEPS):
+		var t: float = float(k) / SAG_STEPS
+		out.append((1.0 - t) * (1.0 - t) * a + 2.0 * (1.0 - t) * t * ctrl + t * t * b)
+	out.append_array(chain.slice(_rail_idx + 1))
+	return out
+
+
+func _draw_rope(chain_in: Array, ship_xform: Transform3D) -> void:
+	var chain: Array = _sag(chain_in)
+	var n: int = chain.size()
 	var samples: Array = []
 	for i in range(n - 1):
-		var p0: Vector3 = world_pts[maxi(i - 1, 0)]
-		var p1: Vector3 = world_pts[i]
-		var p2: Vector3 = world_pts[i + 1]
-		var p3: Vector3 = world_pts[mini(i + 2, n - 1)]
+		var p0: Vector3 = chain[maxi(i - 1, 0)]
+		var p1: Vector3 = chain[i]
+		var p2: Vector3 = chain[i + 1]
+		var p3: Vector3 = chain[mini(i + 2, n - 1)]
 		for k in SUB:
 			samples.append(_catmull(p0, p1, p2, p3, float(k) / SUB))
-	samples.append(world_pts[n - 1])
+	samples.append(chain[n - 1])
 	if samples.size() < 2:
 		return
+	var inv: Transform3D = ship_xform.affine_inverse()
+	for s in samples:
+		last_samples_local.append(inv * s)
 	_rope_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _rope_mat)
 	var prev_ring: Array = _ring(samples, 0)
 	for j in range(1, samples.size()):
@@ -202,8 +380,9 @@ func _hide_pool() -> void:
 		n.visible = false
 
 
-## The hooked fish at the surface alongside, while it is fought or gaffed.
-func _sync_hooked(point, sea, pts: Array = []) -> void:
+## The hooked fish at the surface, off the float: lying horizontal, nose along the ship, its body
+## broken by the surface, at its true size. Seen broadside from the ship.
+func _sync_hooked(point, sea, pts: Array, ship_xform: Transform3D) -> void:
 	if point == null:
 		if _hooked != null:
 			_hooked.queue_free()
@@ -217,8 +396,7 @@ func _sync_hooked(point, sea, pts: Array = []) -> void:
 		add_child(_hooked)
 		_hooked_for = point
 	var p: Vector3 = _point_m(point, sea)
-	var yaw := 0.0
-	if pts.size() > 1 and is_same(pts[0], point):
-		var d: Vector3 = _point_m(pts[1], sea) - p
-		yaw = atan2(d.z, d.x)
-	_hooked.transform = Transform3D(Basis(Vector3.UP, -yaw), p + Vector3(0.0, 0.15, 0.0))
+	var out_dir: Vector3 = ship_xform.basis.z.normalized() * HOOKED_OFF_M
+	var q: Vector3 = p + out_dir
+	var surf: float = sea.height_at(Vector2(q.x, q.z)) if sea != null else 0.0
+	_hooked.transform = Transform3D(ship_xform.basis.orthonormalized(), Vector3(q.x, surf - HOOKED_SINK_M, q.z))

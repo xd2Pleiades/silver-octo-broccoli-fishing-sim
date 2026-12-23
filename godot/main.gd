@@ -198,6 +198,9 @@ func _input(event: InputEvent) -> void:
 		elif not mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
 			_click_order(mb.position)
 			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		crew_view.set_hover(pick_sailor(mm.position))
 	elif event is InputEventKey:
 		var ke: InputEventKey = event
 		if ke.pressed and not ke.echo and _key_command(ke):

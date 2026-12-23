@@ -164,6 +164,9 @@ func sync(delta: float, hour: float, daylight: float, weather, camera_pos: Vecto
 	_env.fog_density = 3.9 / vis
 	_env.fog_light_color = horizon_color
 	_env.ambient_light_energy = 0.5 + 0.25 * daylight + 1.0 * flash
+	# Storm cloud overhead is nearly black, so the deck would be too: use flat grey light instead.
+	_env.ambient_light_sky_contribution = 1.0 - 0.85 * storm
+	_env.ambient_light_color = Color(0.2, 0.23, 0.3).lerp(Color(0.62, 0.68, 0.74), daylight)
 
 	# Rain: slanted by the wind, around the camera.
 	var slant := wind * 0.35

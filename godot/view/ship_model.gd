@@ -16,7 +16,7 @@ const N_STA := 40
 const DECK_Z := 8            # deck cells across the beam (for stains)
 ## Hull segments between the 14 ring points: P0 top, P1 deck, P2 boot-top top, P3 boot-top bottom,
 ## P4 black line, P5 lower side, P6 keel, then the same on starboard in reverse.
-const SEG := ["sheer", "white", "red", "black", "red", "dark", "dark", "dark", "red", "black", "red", "white", "sheer"]
+const SEG := ["white", "white", "red", "black", "red", "dark", "dark", "dark", "red", "black", "red", "white", "white"]
 const HATCH_OPEN := 1.9
 
 var MATS := {
@@ -172,7 +172,7 @@ void fragment() {
 	float butt = smoothstep(0.0, 0.05, min(bt, 1.0 - bt) * plen);
 	col *= mix(0.45, 1.0, butt);
 	col *= mix(0.45, 1.0, COLOR.r);
-	col *= mix(1.0, 0.5, wet);
+	col *= mix(1.0, 0.7, wet);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.85, 0.3, wet);
 	SPECULAR = mix(0.4, 0.7, wet);
@@ -540,7 +540,10 @@ func _bulwark_seg(u0: float, u1: float, s: float) -> void:
 	var st := _st("main", "white")
 	# outer face: white below, deep green sheer strake along the top 0.25 m
 	_quad(st, Vector3(x0, 0.0, zo0), Vector3(x0, t0 - 0.25, zo0), Vector3(x1, t1 - 0.25, zo1), Vector3(x1, 0.0, zo1), interior)
-	_quad(_st("main", "sheer"), Vector3(x0, t0 - 0.25, zo0), Vector3(x0, t0, zo0), Vector3(x1, t1, zo1), Vector3(x1, t1 - 0.25, zo1), interior)
+	# The strake stands 3 cm proud of the hull's own sheer surface, so the two never share a plane.
+	var so0 := s * (h0 + 0.03)
+	var so1 := s * (h1 + 0.03)
+	_quad(_st("main", "sheer"), Vector3(x0, t0 - 0.25, so0), Vector3(x0, t0, so0), Vector3(x1, t1, so1), Vector3(x1, t1 - 0.25, so1), interior)
 	# inner face
 	_quad(st, Vector3(x0, 0.0, zi0), Vector3(x1, 0.0, zi1), Vector3(x1, t1, zi1), Vector3(x0, t0, zi0), interior)
 	# cap rail on top

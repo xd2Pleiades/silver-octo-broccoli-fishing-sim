@@ -32,3 +32,11 @@
   and do not judge the frame rate from it.
 - `ObjectDB instances leaked at exit` in the tests comes from the `Game` and its parts holding each
   other. It is harmless for one game but `new_game()` leaves the old one in memory.
+- `line.pts` changes direction: while setting, the newest point is last; while hauling, the head is
+  first. While soaking the line is not attached to the ship.
+- `SailorModel` has its origin at the feet. For a man lying down, shift by `LIE_MID_M`.
+- `demo_main` shots that wait for an event can run into the night. Set the hour again before drawing.
+- In the `line_haul` and `hooked` shots the rope doubles back past the float, because the shot moves
+  only the head of the line. `test_main` checks the real line for this.
+- The headless `_process` mean rose from about 2.5 to 5.5 ms with the interface and the new rope and
+  spray. Real frame rate has not been measured on a machine with a graphics card.

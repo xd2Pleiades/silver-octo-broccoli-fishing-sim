@@ -190,7 +190,13 @@ func animate(delta: float, pose: String, speed: float, lean: float) -> void:
 	_apply()
 	if _carry != null and _carry.get_parent() == self and is_inside_tree():
 		var mid: Vector3 = (_hand[0].global_position + _hand[1].global_position) * 0.5
-		_carry.position = to_local(mid)
+		_carry.position = to_local(mid) + Vector3(0.08, 0.06, 0.0)
+		_carry.rotation = Vector3(0.0, PI * 0.5, 0.0)     # across both forearms
+
+
+## The middle of the two hands, in world metres: where a carried fish and a lifeline sit.
+func hand_point() -> Vector3:
+	return (_hand[0].global_position + _hand[1].global_position) * 0.5
 
 
 func set_carry(node) -> void:

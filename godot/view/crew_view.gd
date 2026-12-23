@@ -4,9 +4,12 @@ extends Node3D
 ## ladder climb, swimming on the sea, bunk, dead) and picks its pose from the sailor's task. Carried
 ## fish are FishModels in the hands. A lifeline is drawn from the thrower to the swimmer. Reads only.
 
+const BUNK_LIE_Y := -1.76         # a sleeper's origin, on the blanket (top at -1.75 m), metres
+const LIE_MID_M := 0.88          # a lying man's middle is this far from his feet, where his origin is
 const SWIM_SINK := 0.25          # a swimmer's feet sit this far under the sea surface, metres
 const ROPE_SAG := 0.4            # lifeline sag at its middle, metres
 const ROPE_SEG := 8
+const LIFE_R := 0.02             # lifeline radius, metres
 
 var _g = null                    # Game, untyped
 var view_level: int = Data.MAIN  # set by main: which level the camera shows
@@ -15,6 +18,8 @@ var _carry_nodes: Dictionary = {}  # Sailor -> Node3D of the fish in hand
 var _carry_catch: Dictionary = {}  # Sailor -> Catch in hand
 var _rope: ImmediateMesh = ImmediateMesh.new()
 var _rope_mat: StandardMaterial3D = StandardMaterial3D.new()
+var _hover = null                # the sailor under the mouse, or null
+var _ring: MeshInstance3D = null # faint ring under the hovered sailor
 
 
 func setup(game) -> void:
@@ -24,7 +29,27 @@ func setup(game) -> void:
 	_rope_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var mi := MeshInstance3D.new()
 	mi.mesh = _rope
+	mi.material_override = _rope_mat
 	add_child(mi)
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.42
+	tm.outer_radius = 0.5
+	tm.rings = 16
+	tm.ring_segments = 8
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = Color(1.0, 0.92, 0.6, 0.3)
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ring = MeshInstance3D.new()
+	_ring.mesh = tm
+	_ring.material_override = rm
+	_ring.visible = false
+	add_child(_ring)
+
+
+## The sailor under the mouse (or null): he gets a faint ring so the player sees he can be clicked.
+func set_hover(s) -> void:
+	_hover = s
 
 
 ## Updates every model. ship_xform is the ship's transform in world metres; sea is the SeaView.
@@ -41,6 +66,16 @@ func sync(delta: float, ship_xform: Transform3D, sea) -> void:
 			_models[s].queue_free()
 			_models.erase(s)
 	_draw_lifeline(sea)
+	_place_ring()
+
+
+func _place_ring() -> void:
+	var m: SailorModel = _models.get(_hover, null) if _hover != null else null
+	if m == null or not m.visible:
+		_ring.visible = false
+		return
+	_ring.visible = true
+	_ring.transform = Transform3D(Basis.IDENTITY, m.transform.origin + Vector3(0.0, 0.03, 0.0))
 
 
 func model_count() -> int:
@@ -111,14 +146,22 @@ func _pose_transform(s, ship_xform: Transform3D, sea) -> Transform3D:
 		var y: float = Data.WATERLINE_Y
 		if sea != null:
 			y = sea.height_at(wm) - SWIM_SINK
-		return Transform3D(Basis(Vector3.UP, -facing), Vector3(wm.x, y, wm.y))
+		# He lies along the surface with his middle at wpos: a swimmer head first, a body on its back.
+		var b := Basis(Vector3.UP, -facing)
+		var back: Vector3 = b.x * (LIE_MID_M if s.mode == Data.SWIMMING else -LIE_MID_M)
+		return Transform3D(b, Vector3(wm.x, y, wm.y) - back)
 	var lvl_y: float = float(Data.LEVEL_Y[int(s.level)])
+	if s.sleeping_in_bunk and s.ladder == null:
+		lvl_y = BUNK_LIE_Y           # lying on the blanket, not sunk in it
 	if s.ladder != null:
 		var lad: Dictionary = s.ladder
 		var k: float = clampf(float(lad["t"]) / (Sailor.CLIMB_TIME * lerpf(1.0, 0.75, float(s.skill))), 0.0, 1.0)
 		var to_y: float = float(Data.LEVEL_Y[int(lad["to"])])
 		lvl_y = lerpf(lvl_y, to_y, k * k * (3.0 - 2.0 * k))
 	var deck_p: Vector2 = s.pos
+	if s.sleeping_in_bunk and s.ladder == null:
+		facing = 0.0                 # along the bunk, head aft, his middle at its centre
+		deck_p = s.pos + Vector2(LIE_MID_M / Data.U, 0.0)
 	var local := Transform3D(Basis(Vector3.UP, -facing), Vector3(deck_p.x * Data.U, lvl_y, deck_p.y * Data.U))
 	return ship_xform * local
 
@@ -181,6 +224,14 @@ func _sync_carry(s, m: SailorModel) -> void:
 		old.queue_free()
 
 
+## Where the lifeline ends for a swimmer: the swimmer's hands, in world metres, or null when none.
+func lifeline_end(s):
+	var sm: SailorModel = _models.get(s, null)
+	if sm == null or not sm.is_inside_tree():
+		return null
+	return sm.hand_point()
+
+
 func _draw_lifeline(sea) -> void:
 	_rope.clear_surfaces()
 	var segs: Array = []
@@ -192,21 +243,47 @@ func _draw_lifeline(sea) -> void:
 		var sm: SailorModel = _models.get(s, null)
 		if tm == null or sm == null or not tm.visible or not sm.visible:
 			continue
-		var a: Vector3 = tm.transform.origin + Vector3(0.0, 1.2, 0.0)
-		var b: Vector3 = sm.transform.origin + Vector3(0.0, 0.4, 0.0)
-		segs.append([a, b])
+		segs.append([tm.hand_point(), sm.hand_point()])
 	if segs.is_empty():
 		return
-	_rope.surface_begin(Mesh.PRIMITIVE_LINES, _rope_mat)
+	_rope.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _rope_mat)
 	for seg in segs:
 		var a: Vector3 = seg[0]
 		var b: Vector3 = seg[1]
-		for i in ROPE_SEG:
-			var t0: float = float(i) / ROPE_SEG
-			var t1: float = float(i + 1) / ROPE_SEG
-			_rope.surface_add_vertex(_rope_point(a, b, t0))
-			_rope.surface_add_vertex(_rope_point(a, b, t1))
+		var pts: Array = []
+		for i in ROPE_SEG + 1:
+			pts.append(_rope_point(a, b, float(i) / ROPE_SEG))
+		_tube(pts)
 	_rope.surface_end()
+
+
+## A thin four-sided tube along a polyline, into the open ImmediateMesh surface.
+func _tube(pts: Array) -> void:
+	var prev: Array = _ring_at(pts, 0)
+	for j in range(1, pts.size()):
+		var cur: Array = _ring_at(pts, j)
+		for r in 4:
+			var r1: int = (r + 1) % 4
+			for v in [prev[r], cur[r], cur[r1], prev[r], cur[r1], prev[r1]]:
+				_rope.surface_add_vertex(v)
+		prev = cur
+
+
+func _ring_at(pts: Array, j: int) -> Array:
+	var c: Vector3 = pts[j]
+	var a: Vector3 = pts[maxi(j - 1, 0)]
+	var b: Vector3 = pts[mini(j + 1, pts.size() - 1)]
+	var t: Vector3 = (b - a).normalized()
+	var side: Vector3 = t.cross(Vector3.UP)
+	if side.length() < 0.01:
+		side = t.cross(Vector3.RIGHT)
+	side = side.normalized()
+	var up: Vector3 = side.cross(t).normalized()
+	var out: Array = []
+	for r in 4:
+		var ang: float = TAU * float(r) / 4.0
+		out.append(c + (side * cos(ang) + up * sin(ang)) * LIFE_R)
+	return out
 
 
 func _rope_point(a: Vector3, b: Vector3, t: float) -> Vector3:

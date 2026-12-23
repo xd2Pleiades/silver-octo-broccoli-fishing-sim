@@ -36,6 +36,22 @@ static func make(species: String) -> Node3D:
 	return root
 
 
+## Lays a fish on its side on a flat surface at height surf_y, nose along yaw. Keeps its true size:
+## the lowest point of the mesh sits on the surface. Used for fish on the planks and the table.
+static func lie_on_side(node: Node3D, pos_xz: Vector2, yaw: float, surf_y: float) -> void:
+	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5)
+	var min_y := INF
+	for c in node.get_children():
+		if not (c is MeshInstance3D) or c.mesh == null:
+			continue
+		var ab: AABB = c.mesh.get_aabb()
+		for k in 8:
+			var corner := ab.position + ab.size * Vector3(k & 1, (k >> 1) & 1, (k >> 2) & 1)
+			var q: Vector3 = basis * (c.transform * corner)
+			min_y = minf(min_y, q.y)
+	node.transform = Transform3D(basis, Vector3(pos_xz.x, surf_y - min_y, pos_xz.y))
+
+
 ## q: quality 0..1 (1 = fresh). bled: the fish was bled, so it is darker.
 static func set_quality(node: Node3D, q: float, bled: bool) -> void:
 	var d := clampf(1.0 - q, 0.0, 1.0) * 0.6
