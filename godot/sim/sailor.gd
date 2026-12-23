@@ -42,6 +42,8 @@ const BRACE_WALK_MODE := "brace_walk"
 const BRACE_GRAB := "grab_rail"
 
 # Public fields read by other workers (see the brief); the rest mirror the Python attributes.
+var gut_spot = null              # school this man thinks he sees (Orders.update writes it)
+var gut_confidence: float = 0.0
 var g                                   # Game, untyped
 var name := ""
 var role: int = Data.DECKHAND

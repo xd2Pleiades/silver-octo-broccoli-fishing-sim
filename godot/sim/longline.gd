@@ -569,7 +569,7 @@ func _best_detected_hotspot():
 func _route_to_hotspot(spot, announce: bool = true) -> void:
 	## Steer toward the crew's plotted school position, including DR error.
 	var w = g.world
-	var target := Vector2(_hotspot_script().estimated_hotspot_destination(spot.pos, w.position_error))
+	var target := Vector2(_hotspot_script().estimated_hotspot_destination(spot.pos(), w.position_error))
 	auto_hotspot_target = spot
 	auto_hotspot_destination = Vector2(target)
 	w.set_destination(target)
@@ -666,7 +666,7 @@ func _auto(dt: float) -> void:
 			# manoeuvring; the set is long enough to work water close by.
 			var spot = _best_detected_hotspot()
 			if spot != null:
-				var target := Vector2(_hotspot_script().estimated_hotspot_destination(spot.pos, w.position_error))
+				var target := Vector2(_hotspot_script().estimated_hotspot_destination(spot.pos(), w.position_error))
 				if w.ship_pos.distance_to(target) > maxf(w.arrive * 1.5, 650.0):
 					stage = "travel"
 					retries = 0
