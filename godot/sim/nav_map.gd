@@ -6,13 +6,15 @@ extends RefCounted
 ## `inside` is a Callable(Vector2) -> bool. `post` is a Vector2 or null.
 ##
 ## Speed: cells live in packed arrays indexed by idx = li * gh + lj, where (li, lj) is the local
-## grid cell. Because i is the major key, idx order equals the (i, j) tuple order that Python uses
-## for heap ties and for scans. The A* heap, best/came arrays and crowd penalties are packed too.
-## Routes are the same as the Dictionary version this replaced; only the data layout changed.
+## grid cell. Because i is the major key, idx order equals the (i, j) tuple order Python uses for
+## heap ties. Each cell's legal neighbours (walkable, and the diagonal rule) are worked out once in
+## `adj`, so the A* loop does array reads only. Routes are the same as the Dictionary version;
+## only the data layout and the loop structure changed.
 
 const NAV := 12.0
 const DI = [1, -1, 0, 0, 1, 1, -1, -1]
 const DJ = [0, 0, 1, -1, 1, -1, 1, -1]
+const STEP = [1.0, 1.0, 1.0, 1.0, 1.414, 1.414, 1.414, 1.414]
 
 var walls: Array = []
 var solids: Array = []
@@ -26,14 +28,10 @@ var gh: int = 0                     # grid size in cells along j (y)
 var cost: PackedFloat64Array = PackedFloat64Array()   # step cost per idx; 0.0 = not walkable
 var ctr: PackedVector2Array = PackedVector2Array()    # cell centre per idx
 var comp: PackedInt32Array = PackedInt32Array()       # connected component per idx; 0 = none
-var n_walk: int = 0
 var order: PackedInt32Array = PackedInt32Array()      # walkable cells in flood-fill order (Python comp insertion order)
+var adj: PackedInt32Array = PackedInt32Array()        # idx * 8 + k -> neighbour idx, or -1 for no legal step
+var n_walk: int = 0
 
-# heap storage, reused between calls
-var _hf: PackedFloat64Array = PackedFloat64Array()
-var _hg: PackedFloat64Array = PackedFloat64Array()
-var _hi: PackedInt32Array = PackedInt32Array()
-var _hn: int = 0
 
 
 func _init(extent: Vector2, p_inside: Callable, p_walls: Array, p_solids: Array, p_clear: float,
@@ -78,6 +76,7 @@ func _init(extent: Vector2, p_inside: Callable, p_walls: Array, p_solids: Array,
 			cost[idx] = 1.0 + scrape_cost + edge_cost
 			n_walk += 1
 	_label()
+	_build_adj()
 
 
 static func rect_walls(r: Rect2) -> Array:
@@ -114,6 +113,28 @@ func _label() -> void:
 				comp[nb] = n_comp
 				order.append(nb)
 				stack.append(nb)
+
+
+func _build_adj() -> void:
+	## Legal steps out of each walkable cell: the neighbour must be walkable, and a diagonal
+	## step needs both orthogonal cells walkable too. This depends only on the static map.
+	var n: int = cost.size()
+	adj.resize(n * 8)
+	adj.fill(-1)
+	for idx in range(n):
+		if cost[idx] == 0.0:
+			continue
+		var li: int = idx / gh
+		var lj: int = idx % gh
+		for k in range(8):
+			var di: int = DI[k]
+			var dj: int = DJ[k]
+			var nb: int = _idx(li + di, lj + dj)
+			if nb < 0 or cost[nb] == 0.0:
+				continue
+			if di != 0 and dj != 0 and (not _walk(li + di, lj) or not _walk(li, lj + dj)):
+				continue
+			adj[idx * 8 + k] = nb
 
 
 func connected(a: Vector2, b: Vector2) -> bool:
@@ -215,9 +236,11 @@ func point_safe(point: Vector2) -> bool:
 
 func _cost_at(p: Vector2) -> float:
 	## Step cost of the cell holding p, or 0.0 when p is not on a walkable cell.
-	var lc: Vector2i = _local_of(p)
-	var idx: int = _idx(lc.x, lc.y)
-	return cost[idx] if idx >= 0 else 0.0
+	var li: int = floori(p.x / NAV) - i0
+	var lj: int = floori(p.y / NAV) - j0
+	if li < 0 or li >= gw or lj < 0 or lj >= gh:
+		return 0.0
+	return cost[li * gh + lj]
 
 
 func _line_ok(a: Vector2, b: Vector2, obstacles: Array) -> bool:
@@ -229,16 +252,21 @@ func _line_ok(a: Vector2, b: Vector2, obstacles: Array) -> bool:
 		cb = 1.0
 	var limit: float = maxf(1.5, maxf(ca, cb))
 	var n: int = maxi(1, int(a.distance_to(b) / 8.0))
+	var has_obs: bool = not obstacles.is_empty()
 	for i in range(n + 1):
 		var t: float = float(i) / float(n)
 		var p: Vector2 = a.lerp(b, t)
-		var c: float = _cost_at(p)
+		var li: int = floori(p.x / NAV) - i0
+		var lj: int = floori(p.y / NAV) - j0
+		if li < 0 or li >= gw or lj < 0 or lj >= gh:
+			return false
+		var c: float = cost[li * gh + lj]
 		if c == 0.0 or c > limit:
 			return false
 		# String-pulling must not erase a crowd-aware detour through another sailor.
 		# Ignore the very first/final stretch so an already-nearby coworker or the
 		# intended endpoint doesn't make every short approach impossible.
-		if not obstacles.is_empty() and p.distance_to(a) > 30.0 and p.distance_to(b) > 42.0:
+		if has_obs and p.distance_to(a) > 30.0 and p.distance_to(b) > 42.0:
 			for ob in obstacles:
 				if p.distance_to(ob[0]) < ob[1] * 0.72:
 					return false
@@ -275,23 +303,22 @@ func find_path(a_in: Vector2, b_in: Vector2, obstacles: Array = []) -> Array:
 	# Strongest penalty in another sailor's personal space, fading smoothly. Only walkable cells
 	# inside an obstacle's radius get a penalty, summed in obstacle order as before.
 	var crowd := PackedFloat64Array()
-	if not obstacles.is_empty():
-		crowd.resize(n)
-		crowd.fill(0.0)
-		for ob in obstacles:
-			var op: Vector2 = ob[0]
-			var radius: float = ob[1]
-			var lo: Vector2i = _local_of(op - Vector2(radius, radius))
-			var hi: Vector2i = _local_of(op + Vector2(radius, radius))
-			for li in range(maxi(lo.x - 1, 0), mini(hi.x + 2, gw)):
-				for lj in range(maxi(lo.y - 1, 0), mini(hi.y + 2, gh)):
-					var idx: int = li * gh + lj
-					if cost[idx] == 0.0:
-						continue
-					var d: float = op.distance_to(ctr[idx])
-					if d < radius:
-						var k: float = 1.0 - d / radius
-						crowd[idx] += 18.0 * k * k
+	crowd.resize(n)
+	crowd.fill(0.0)
+	for ob in obstacles:
+		var op: Vector2 = ob[0]
+		var radius: float = ob[1]
+		var lo: Vector2i = _local_of(op - Vector2(radius, radius))
+		var hi: Vector2i = _local_of(op + Vector2(radius, radius))
+		for li in range(maxi(lo.x - 1, 0), mini(hi.x + 2, gw)):
+			for lj in range(maxi(lo.y - 1, 0), mini(hi.y + 2, gh)):
+				var idx: int = li * gh + lj
+				if cost[idx] == 0.0:
+					continue
+				var d: float = op.distance_to(ctr[idx])
+				if d < radius:
+					var k: float = 1.0 - d / radius
+					crowd[idx] += 18.0 * k * k
 	# Exact task coordinates can fall in a walkable cell but too close to a wall/solid for a
 	# sailor's body radius. Use the centre of the nearest safe cell as the final approach point.
 	var goal_is_reachable: bool = point_safe(b) and _point_idx(b) >= 0 and comp[_point_idx(b)] == start_component
@@ -307,39 +334,84 @@ func find_path(a_in: Vector2, b_in: Vector2, obstacles: Array = []) -> Array:
 	came.resize(n)
 	came.fill(-1)
 	best[s] = 0.0
-	_hn = 0
-	var si: int = s / gh
-	var sj: int = s % gh
-	_push(Vector2(si - ti, sj - tj).length(), 0.0, s)
-	while _hn > 0:
-		var top: Array = _pop()
-		var queued_g: float = top[1]
-		var cur: int = top[2]
+	# Local binary heap on (f, g, idx). Kept inline: calls and member access cost too much per step.
+	var hf := PackedFloat64Array()
+	var hg := PackedFloat64Array()
+	var hi := PackedInt32Array()
+	hf.resize(256)
+	hg.resize(256)
+	hi.resize(256)
+	var hn := 0
+	# push start
+	hf[0] = Vector2(s / gh - ti, s % gh - tj).length()
+	hg[0] = 0.0
+	hi[0] = s
+	hn = 1
+	while hn > 0:
+		# pop the smallest entry
+		var cur: int = hi[0]
+		var queued_g: float = hg[0]
+		hn -= 1
+		if hn > 0:
+			var lf: float = hf[hn]
+			var lg: float = hg[hn]
+			var lc: int = hi[hn]
+			var hole := 0
+			while true:
+				var l: int = 2 * hole + 1
+				if l >= hn:
+					break
+				var m: int = l
+				var r: int = l + 1
+				if r < hn and (hf[r] < hf[l] or (hf[r] == hf[l] and (hg[r] < hg[l] or (hg[r] == hg[l] and hi[r] < hi[l])))):
+					m = r
+				if hf[m] < lf or (hf[m] == lf and (hg[m] < lg or (hg[m] == lg and hi[m] < lc))):
+					hf[hole] = hf[m]
+					hg[hole] = hg[m]
+					hi[hole] = hi[m]
+					hole = m
+				else:
+					break
+			hf[hole] = lf
+			hg[hole] = lg
+			hi[hole] = lc
 		# A cell can be discovered several times; do not expand stale, more expensive entries.
 		if queued_g > best[cur] + 1e-9:
 			continue
 		if cur == t:
 			break
-		var li: int = cur / gh
-		var lj: int = cur % gh
+		var base: int = cur * 8
+		var bc: float = best[cur]
 		for k in range(8):
-			var di: int = DI[k]
-			var dj: int = DJ[k]
-			var nb: int = _idx(li + di, lj + dj)
-			if nb < 0 or cost[nb] == 0.0:
+			var nb: int = adj[base + k]
+			if nb < 0:
 				continue
-			var diag: bool = di != 0 and dj != 0
-			if diag and (not _walk(li + di, lj) or not _walk(li, lj + dj)):
-				continue
-			var step_len: float = 1.414 if diag else 1.0
-			var ng: float = best[cur] + step_len * cost[nb] + crowd[nb] if not crowd.is_empty() else best[cur] + step_len * cost[nb]
+			var ng: float = bc + STEP[k] * cost[nb] + crowd[nb]
 			if ng < best[nb]:
 				best[nb] = ng
 				came[nb] = cur
-				var nli: int = li + di
-				var nlj: int = lj + dj
-				var heuristic: float = Vector2(nli - ti, nlj - tj).length()
-				_push(ng + heuristic, ng, nb)
+				var dx: int = nb / gh - ti
+				var dy: int = nb % gh - tj
+				var nf: float = ng + Vector2(dx, dy).length()
+				if hn >= hf.size():
+					hf.resize(hf.size() * 2)
+					hg.resize(hg.size() * 2)
+					hi.resize(hi.size() * 2)
+				var pos_i: int = hn
+				hn += 1
+				while pos_i > 0:
+					var par: int = (pos_i - 1) >> 1
+					var pf: float = hf[par]
+					if nf < pf or (nf == pf and (ng < hg[par] or (ng == hg[par] and nb < hi[par]))):
+						hf[pos_i] = pf
+						hg[pos_i] = hg[par]
+						hi[pos_i] = hi[par]
+						pos_i = par
+					else:
+						break
+				hf[pos_i] = nf
+				hg[pos_i] = ng
+				hi[pos_i] = nb
 	if came[t] == -1:
 		return []
 	var cells: Array = []
@@ -419,69 +491,3 @@ func collide(pos_in: Vector2, vel_in: Vector2, r: float) -> Array:
 			var np: Vector2 = dp.normalized() if dp.length() > 1e-6 else Vector2(1, 0)
 			pos = post + np * (r + 9.0)
 	return [pos, vel]
-
-
-# --- binary min-heap on packed arrays, ordered like Python's heapq on (f, g, cell) tuples.
-# The cell index orders like the (i, j) tuple, so comparing idx gives the same tie-break.
-
-func _less(x: int, y: int) -> bool:
-	if _hf[x] != _hf[y]:
-		return _hf[x] < _hf[y]
-	if _hg[x] != _hg[y]:
-		return _hg[x] < _hg[y]
-	return _hi[x] < _hi[y]
-
-
-func _swap(x: int, y: int) -> void:
-	var tf: float = _hf[x]
-	_hf[x] = _hf[y]
-	_hf[y] = tf
-	var tg: float = _hg[x]
-	_hg[x] = _hg[y]
-	_hg[y] = tg
-	var ti: int = _hi[x]
-	_hi[x] = _hi[y]
-	_hi[y] = ti
-
-
-func _push(f: float, g: float, cell: int) -> void:
-	if _hn >= _hf.size():
-		var cap: int = maxi(256, _hf.size() * 2)
-		_hf.resize(cap)
-		_hg.resize(cap)
-		_hi.resize(cap)
-	_hf[_hn] = f
-	_hg[_hn] = g
-	_hi[_hn] = cell
-	var i: int = _hn
-	_hn += 1
-	while i > 0:
-		var parent: int = (i - 1) >> 1
-		if _less(i, parent):
-			_swap(i, parent)
-			i = parent
-		else:
-			break
-
-
-func _pop() -> Array:
-	var top: Array = [_hf[0], _hg[0], _hi[0]]
-	_hn -= 1
-	if _hn > 0:
-		_hf[0] = _hf[_hn]
-		_hg[0] = _hg[_hn]
-		_hi[0] = _hi[_hn]
-		var i := 0
-		while true:
-			var l: int = 2 * i + 1
-			var r: int = l + 1
-			var m: int = i
-			if l < _hn and _less(l, m):
-				m = l
-			if r < _hn and _less(r, m):
-				m = r
-			if m == i:
-				break
-			_swap(i, m)
-			i = m
-	return top
