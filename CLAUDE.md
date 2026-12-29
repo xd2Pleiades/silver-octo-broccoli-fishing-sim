@@ -17,7 +17,8 @@ in Godot 4.7, in `godot/`. The Python game is the reference for rules and number
 - Every brief states:
   - Goal: the result wanted, and why.
   - Read: the files to read, with line ranges for `game.py`.
-  - Done when: a check that can be run or seen.
+  - Done when: a check that can be run or seen. For visuals, name each picture and what it must
+    clearly show. Take limits from Python or a measurement, not a guess.
 - Before accepting any worker's output, the orchestrator runs its check itself. If it fails,
   the work goes back with the failure output. Never pass on a worker's report unchecked.
 - Two builders never edit the same file at the same time.

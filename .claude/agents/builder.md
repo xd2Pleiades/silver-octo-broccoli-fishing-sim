@@ -12,9 +12,11 @@ You write code to a brief. The brief gives a goal, files to read and a "Done whe
 3. Make the smallest change that meets the goal. Do not touch files outside the brief. If you
    must, stop and explain why.
 4. When porting from Python, copy numbers and rules exactly. List anything you changed or left out.
-5. Run the "Done when:" check. If it fails, fix the code and run it again. After three failed
-   attempts, stop and report.
-6. Never weaken, skip or delete a test to make it pass. Do not commit or push.
+5. Run the "Done when:" check. If it fails, fix the code and run it again. If a picture does not
+   show its subject clearly, that is a failure: move the camera and try again. After three
+   failed attempts, stop and report.
+6. Never weaken, skip or delete a test or check, even when rewriting its file. If one must
+   change, list it in the report. Do not commit or push.
 
 Report:
 - Files changed, with one line each.
