@@ -17,6 +17,7 @@ const KEY_NAMES := {KEY_SPACE: "space", KEY_LEFT: "left", KEY_RIGHT: "right", KE
 const HELD := {"left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN,
 		"space": KEY_SPACE, "x": KEY_X, "z": KEY_Z, "q": KEY_Q, "e": KEY_E,
 		"comma": KEY_COMMA, "period": KEY_PERIOD}
+const SHIFT_ORDER_KEYS := ["w", "a", "d", "q", "e"]   # orders that need Shift (see _key_command)
 
 var game: Game
 var orders = null                    # Orders, loaded at run time; null until sim/orders.gd exists
@@ -38,6 +39,7 @@ var _smooth_pitch := 0.0
 var _smooth_roll := 0.0
 var _ship_ready := false
 var _water_y := 0.0
+var cutaway := false                 # the ship is cut away (G): set on ship_model and crew_view
 
 
 func _ready() -> void:
@@ -121,7 +123,10 @@ func refresh(delta: float) -> void:
 	var xf: Transform3D = ship_root.transform
 	sea.set_ship(xf, float(game.ship.length) * Data.U, float(game.ship.beam) * Data.U, true)
 	sea.set_ship_speed(float(w.speed) / maxf(float(w.max_speed), 1.0))
+	rig.input_blocked = ui != null and ui.has_method("panel_open") and ui.panel_open()
+	rig.ground_y = _water_y
 	rig.follow(xf, delta)
+	harbour.set_horizon(_harbour_distance())
 	sky.sync(delta, float(w.hour()), day, game.weather, rig.camera.transform.origin)
 	sea.set_light(sky.sun_dir, sky.sun_color, sky.sky_color, sky.horizon_color, sky.sun_energy)
 	crew_view.view_level = rig.view_level
@@ -174,12 +179,44 @@ func _metres(p: Vector2) -> Vector2:
 	return p * Data.U
 
 
+## Horizontal distance (metres) from the camera to the harbour berth. Feeds the horizon.
+func _harbour_distance() -> float:
+	var c: Vector3 = rig.camera.global_position
+	var b: Vector3 = HarbourView.BERTH
+	return Vector2(c.x - b.x, c.z - b.z).length()
+
+
+## The camera's deck level (Q up, E down always). The sim gets q and e only while Shift is held.
+func set_view_level(level: int) -> void:
+	rig.view_level = clampi(level, Data.BELOW, Data.WHEELHOUSE)
+
+
+## Drops the view to the ship: offset to zero, smoothly (F).
+func focus_ship() -> void:
+	rig.focus_ship()
+
+
+## Cuts the ship away (G): the ship model and the crew views, when they have the hooks.
+func toggle_cutaway() -> void:
+	cutaway = not cutaway
+	if ship_model != null and ship_model.has_method("set_cutaway"):
+		ship_model.set_cutaway(cutaway)
+	if crew_view != null and "show_all_levels" in crew_view:
+		crew_view.show_all_levels = cutaway
+	if sea != null and sea.has_method("set_cutaway"):
+		sea.set_cutaway(cutaway)
+
+
 func _held_keys() -> Dictionary:
 	var keys: Dictionary = {}
 	if ui != null and ui.has_method("panel_open") and ui.panel_open():
 		return keys
+	var shift: bool = Input.is_key_pressed(KEY_SHIFT)
 	for key_name in HELD:
-		keys[key_name] = Input.is_key_pressed(HELD[key_name])
+		var down: bool = Input.is_key_pressed(HELD[key_name])
+		if key_name == "q" or key_name == "e":
+			down = down and shift
+		keys[key_name] = down
 	return keys
 
 
@@ -193,7 +230,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			_click_select(mb.position)
+			_click_select(mb.position, mb.double_click)
 			get_viewport().set_input_as_handled()
 		elif not mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
 			_click_order(mb.position)
@@ -229,10 +266,13 @@ func pick_sailor(screen_pos: Vector2):
 	return best
 
 
-func _click_select(screen_pos: Vector2) -> void:
+## A left click selects the sailor under the cursor. A double click also centres the camera on him.
+func _click_select(screen_pos: Vector2, follow: bool = false) -> void:
 	var s = pick_sailor(screen_pos)
 	if s != null and orders != null:
 		orders.select(s)
+	if s != null and follow:
+		rig.follow_node(crew_view.model_of(s))
 
 
 ## Right click without a drag: on the deck of the current level, a menu (or a plain move without
@@ -297,6 +337,8 @@ func _sea_hit(o: Vector3, d: Vector3):
 
 
 ## Keys that are not held controls. Returns true when used.
+## Plain W A S D pan the camera. Q and E change the deck level. The orders on W, A, D, Q and E are
+## on Shift (Shift+W weather, Shift+A anchor, Shift+D dock, Shift+Q / Shift+E the selected sailor climbs).
 func _key_command(ke: InputEventKey) -> bool:
 	if KEY_NAMES.has(ke.keycode):
 		var nm: String = KEY_NAMES[ke.keycode]
@@ -307,14 +349,17 @@ func _key_command(ke: InputEventKey) -> bool:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return true
 	if key_name == "q" or key_name == "e":
-		if not _anyone_on_ladder():
-			rig.view_level = rig.view_level + (1 if key_name == "q" else -1)
+		if not ke.shift_pressed:
+			set_view_level(rig.view_level + (1 if key_name == "q" else -1))
 			return true
+	if ke.shift_pressed and SHIFT_ORDER_KEYS.has(key_name):
+		return orders != null and orders.key(key_name)
+	if not ke.shift_pressed and (key_name == "w" or key_name == "a" or key_name == "d"):
+		return false                     # the camera's pan keys, not orders
+	if key_name == "f":
+		focus_ship()
+		return true
+	if key_name == "g":
+		toggle_cutaway()
+		return true
 	return orders != null and orders.key(key_name)
-
-
-func _anyone_on_ladder() -> bool:
-	for s in game.sailors:
-		if s.ladder != null:
-			return true
-	return false

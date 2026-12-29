@@ -96,3 +96,113 @@ func play_sea() -> void:
 	main.game.weather.set_kind("storm")
 	await skip(30)
 	await shot("e_storm")
+
+## Holds or releases a key with real key events (the camera reads them through Input).
+func press(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+	await frames(1)
+
+func wheel(pos: Vector2, up: bool, n: int) -> void:
+	for i in n:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.global_position = pos
+		e.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+		e.pressed = true
+		Input.parse_input_event(e)
+	await frames(1)
+
+## A left double click: selects the sailor and centres the camera on him.
+func double_click(pos: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.global_position = pos
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.double_click = down
+		Input.parse_input_event(e)
+		await frames(1)
+
+## Camera 25 m on the harbour side of the ship and 6 m above the sea, looking back at the harbour.
+## The ship is behind the camera, so only sea, sky and (when near) the coast are in the picture.
+func look_back() -> void:
+	var ship_m: Vector2 = main.game.world.ship_pos * Data.U
+	var h: float = float(main.game.world.heading)
+	var bow := Vector2(cos(h), sin(h))
+	var cam_xz: Vector2 = ship_m - bow * 25.0
+	var target := Vector3(HarbourView.BERTH.x, 4.0, HarbourView.BERTH.z)
+	main.rig.set_free_pose(Vector3(cam_xz.x, 6.0, cam_xz.y), target)
+
+## Waits until the camera has nearly stopped panning or moving (at most 15 frames).
+func settle_camera() -> void:
+	var rig = main.rig
+	var last: Vector3 = rig.focus_point()
+	for i in 15:
+		await frames(1)
+		var f: Vector3 = rig.focus_point()
+		if rig.pan_offset().length() < 0.5 and f.distance_to(last) < 0.05:
+			break
+		last = f
+
+func play_camera() -> void:
+	var g = main.game
+	var rig = main.rig
+	# 1. Pan with the keys: D (camera right) for a moment. The focus leaves the ship.
+	await frames(4)
+	await hold_key(KEY_D, 0.8)
+	await settle_camera()
+	print("PAN offset ", rig.pan_offset(), " focus ", rig.focus_point(), " ship ", main.ship_root.transform.origin)
+	await shot("cam_panned")
+	# 2. F back to the ship, then zoom out at the screen centre: the ship small, wide sea.
+	await key(KEY_F)
+	await settle_camera()
+	var centre: Vector2 = get_viewport().get_visible_rect().size * 0.5
+	await wheel(centre, false, 22)
+	await settle_camera()
+	print("ZOOM distance ", rig.distance(), " pan ", rig.pan_offset())
+	await shot("cam_zoomed_out")
+	# 3. F back to the ship, then a double click on a sailor on the main deck.
+	await key(KEY_F)
+	await settle_camera()
+	var pick = null
+	for s in g.sailors:
+		if s.mode == Data.ABOARD and s.level == Data.MAIN and s.ladder == null:
+			pick = s
+			break
+	if pick != null:
+		var m = main.crew_view.model_of(pick)
+		var at: Vector2 = rig.camera.unproject_position(m.global_position + Vector3(0.0, 0.9, 0.0))
+		await double_click(at)
+		await settle_camera()
+		print("FOLLOW ", pick.name, " focus ", rig.focus_point(), " sailor ", m.global_position)
+	await shot("cam_sailor")
+	rig.set_preset("stern")
+	await frames(2)
+	# 4. At sea, 100000 sim units (2000 m) from the harbour, clear. Looking back: no land.
+	g.world.auto_weather = false
+	g.weather.set_kind("clear")
+	g.world.heading = PI * 0.5
+	g.world.ship_pos = Vector2(700.0, -500.0 + 100000.0)
+	await frames(3)
+	look_back()
+	await frames(4)
+	print("AT SEA harbour distance ", main._harbour_distance(), " visible ", main.harbour.visible)
+	await shot("cam_at_sea")
+	# 5. About 900 m out, looking back: the hills low on the horizon, partly sunk.
+	g.world.ship_pos = Vector2(700.0, -500.0 + 45000.0)
+	await frames(3)
+	look_back()
+	await frames(4)
+	print("LEAVING harbour distance ", main._harbour_distance(), " harbour y ", main.harbour.position.y)
+	await shot("cam_leaving")
+	rig.clear_free_pose()
+
+func hold_key(code: Key, seconds: float) -> void:
+	await press(code, true)
+	await get_tree().create_timer(seconds).timeout
+	await press(code, false)

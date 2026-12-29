@@ -15,6 +15,9 @@ const QUAY_TOP := 1.4
 const BERTH := Vector3(14.0, 0.0, -10.0)      # ship berth centre, metres (700, -500) sim units
 const LH_POS := Vector3(90.0, 0.0, -19.8)     # breakwater sea end (1500, -330) design units
 const BW_START := Vector3(60.0, 0.0, -30.0)   # breakwater root (1000, -500) design units
+const HORIZON_FREE_M := 400.0                 # no drop within this camera-to-harbour distance
+const HORIZON_R_M := 9800.0                   # drop = (d - 400)^2 / (2 * R)
+const HORIZON_HIDE_M := 1900.0                # hidden beyond this distance
 
 ## Coast polyline in design units, from the land polygon in game.py (land[2:]), east to west.
 const COAST_D := [
@@ -126,6 +129,15 @@ func coast_z(x: float) -> float:
 		if b.x <= xd and xd <= a.x:
 			return lerpf(a.y, b.y, (xd - a.x) / (b.x - a.x)) * K
 	return COAST_D[n - 1].y * K
+
+
+## Land goes below the horizon as the ship sails out. d is the camera-to-harbour distance in metres:
+## the node sinks by (d - 400)^2 / (2 * 9800) inside 400 m it does not move, and beyond 1900 m it is
+## hidden. The whole node sinks, so nothing is left floating above the sea.
+func set_horizon(d: float) -> void:
+	var over: float = maxf(0.0, d - HORIZON_FREE_M)
+	position = Vector3(0.0, -over * over / (2.0 * HORIZON_R_M), 0.0)
+	visible = d <= HORIZON_HIDE_M
 
 
 ## Lights and emissive parts. set_night(0) is day; 1 is full night.
