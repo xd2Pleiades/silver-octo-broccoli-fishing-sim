@@ -162,6 +162,7 @@ func update(dt: float, keys: Dictionary) -> void:
 	ship.update_water(dt, self)
 	_update_flood_alerts(dt)
 	# Bucket work is assigned to real crew tasks; water is only thrown once hands reach the stern.
+	_dog_loose_hatches(dt)
 	_update_bucket_chain(dt)
 	var wet_goal: float = 0.85 * pow(weather.rain, 0.7)
 	if ship.wet < wet_goal:
@@ -205,7 +206,8 @@ func update(dt: float, keys: Dictionary) -> void:
 	# Wages accrue while a hand is alive. The harbour heals and pays.
 	for s in sailors:
 		if s.mode in [Data.ABOARD, Data.SWIMMING, Data.CLIMBING, Data.RESCUE_BOAT]:
-			s.owed += s.wage / 1200.0 * dt
+			# s.wage is yen per trip (game.py:5490). Python spread it over 1200 s; a trip is TRIP_DAYS long now.
+			s.owed += s.wage / (Data.TRIP_DAYS * Data.DAY_LEN) * dt
 	var at_quay: bool = docked()
 	if w.dist() > 1100.0:
 		arrival_done = false

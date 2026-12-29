@@ -55,6 +55,9 @@ var roller_stress_time := 0.0
 var line_strain_time := 0.0
 var _roller_warned := false
 var _slip_warned := false
+var _short_t := 0.0
+var storm_wait := false          # long-trip rule: the captain is lying head to sea until a storm eases
+var laid_wait := 0.0             # long-trip rule: game seconds the captain has waited for laid-up hands
 
 
 func _init(p_g) -> void:
@@ -69,7 +72,32 @@ func wants(job: String) -> bool:
 
 
 func room(job: String, s) -> bool:
+	if job != "engine" and bool(s.get("relieved")) and not relief_exempt(s):
+		return false                                   # laid up: no line work until back above 0.65
 	return s in claims[job] or claims[job].size() < CAP[job]
+
+
+func fit_count() -> int:
+	## Hands aboard who are not relieved (captain excluded).
+	var n: int = 0
+	for s in g.sailors:
+		if s.mode == Data.ABOARD and s.role != Data.CAPTAIN and not s.relieved and s.health > 0.0:
+			n += 1
+	return n
+
+
+func relief_exempt(s) -> bool:
+	## Long-trip rule: a relieved man still works the line only when fewer than two fit hands remain.
+	## Then the healthiest relieved hand (at least 0.25 health) keeps one hauler place while a line is out.
+	if not bool(s.get("relieved")):
+		return true
+	if fit_count() >= 2:
+		return false
+	var best = null
+	for o in g.sailors:
+		if o.mode == Data.ABOARD and o.relieved and o.role != Data.CAPTAIN and (best == null or o.health > best.health):
+			best = o
+	return is_same(best, s) and s.health >= 0.25 and phase != Data.IDLE
 
 
 func claim(job: String, s) -> bool:
@@ -507,6 +535,7 @@ func _physics(dt: float) -> void:
 # ---- line phases
 func _begin_set() -> void:
 	var w = g.world
+	laid_wait = 0.0
 	auto_hotspot_target = null
 	auto_hotspot_destination = null
 	if w.dist() < 900.0:
@@ -522,7 +551,8 @@ func _begin_set() -> void:
 	gaff = null
 	phase = Data.SETTING
 	stage = "set"
-	w.destination = w.ship_pos + Vector2.RIGHT.rotated(w.heading) * 40000.0
+	var set_dir: float = w.waves.base_angle if auto else w.heading
+	w.destination = w.ship_pos + Vector2.RIGHT.rotated(set_dir) * 40000.0
 	w.ap_t = 0.0
 	g.crew.say("Captain: Setting the line. Hands to the stern.")
 
@@ -540,7 +570,11 @@ func _end_setting(msg: String) -> void:
 
 func _begin_haul() -> void:
 	var hp: Vector2 = _haul_world()
-	if pts.size() > 1 and hp.distance_to(pts[-1]["pos"]) < hp.distance_to(pts[0]["pos"]):
+	if auto and pts.size() > 1:
+		var run: Vector2 = pts[-1]["pos"] - pts[0]["pos"]
+		if run.dot(Vector2.RIGHT.rotated(g.world.waves.base_angle)) > 0.0:
+			_reverse()
+	elif pts.size() > 1 and hp.distance_to(pts[-1]["pos"]) < hp.distance_to(pts[0]["pos"]):
 		_reverse()
 	engaged = false
 	fight = null
@@ -612,7 +646,8 @@ func _auto_hotspot_is_live() -> bool:
 func _trip_over() -> bool:
 	## At the end of a haul on a multi-day trip: is it time to go home? (Says why, once.)
 	var w = g.world
-	if w.time >= trip_end:
+	# The passage home is part of the trip: start for home early enough to be alongside by trip_end.
+	if w.time + w.dist() * Data.PASSAGE_S_PER_UNIT >= trip_end:
 		g.crew.say("Captain: That's the time. Home we go.")
 	elif g.fuel < w.dist() * 0.024 * 1.3 + 120.0:
 		g.crew.say("Captain: Fuel's getting low. Back to the quay.")
@@ -633,11 +668,102 @@ func trip_hud() -> String:
 	return "TRIP %.1f/%dd" % [day, trip_days]
 
 
+func _crew_short(dt: float) -> void:
+	## A set or haul that nobody can work is cut away after 90 s, and with fewer than three hands
+	## aboard the captain turns for home, so a trip that has lost its crew still gets back.
+	var stuck: bool = (phase == Data.SETTING and power("stern") <= 0.0) or (phase == Data.HAULING and power("hauler") <= 0.0 and not engaged)
+	if not stuck:
+		_short_t = 0.0
+		return
+	_short_t += maxf(0.0, dt)
+	if _short_t < 90.0:
+		return
+	_short_t = 0.0
+	var hands: int = 0
+	for s in g.sailors:
+		if s.mode == Data.ABOARD:
+			hands += 1
+	g.crew.say("Captain: Not enough hands to work the line. Cutting it away.")
+	g.record_log_entry("Longline cut away: too few hands to set or haul.")
+	pts = []
+	phase = Data.IDLE
+	gaff = null
+	fight = null
+	engaged = false
+	g.world.hold = false
+	if hands < 3:
+		trip_end = g.world.time
+
+
+func _overdue_haul() -> void:
+	## Long-trip rule: a worn-out crew can take a day over one line. Once the haul has run HAUL_GRACE_S past the
+	## time to turn for home, the captain cuts away the rest; stage "haul" then ends as after any haul.
+	if stage != "haul" or phase != Data.HAULING or trip_end == null or pts.is_empty():
+		return
+	if g.world.time + g.world.dist() * Data.PASSAGE_S_PER_UNIT < trip_end + Data.HAUL_GRACE_S:
+		return
+	g.crew.say("Captain: We can't stay for the rest of it. Cut the line away, we're going home.")
+	g.record_log_entry("Longline cut away: %d hooks left behind, time to turn for home." % pts.size())
+	pts = []
+	phase = Data.IDLE
+	gaff = null
+	fight = null
+	engaged = false
+	g.world.hold = false
+
+
+func laid_up_count() -> int:
+	var n: int = 0
+	for s in g.sailors:
+		if s.mode == Data.ABOARD and s.relieved:
+			n += 1
+	return n
+
+
+func _nobody_fit_check() -> void:
+	## Long-trip rule: no fit hand and no laid-up hand healthy enough to work the line: she goes home now.
+	if not auto or stage == "off" or stage == "travel" or stage == "return":
+		return
+	if fit_count() > 0:
+		return
+	for s in g.sailors:
+		if s.mode == Data.ABOARD and s.role != Data.CAPTAIN and s.health >= 0.25:
+			return
+	trip_end = g.world.time
+	pts = []
+	phase = Data.IDLE
+	gaff = null
+	fight = null
+	engaged = false
+	stage = "off"
+	g.crew.say("Captain: Nobody's fit for the line. We're going home.")
+
+
 func _auto(dt: float) -> void:
 	var w = g.world
 	if g.crew.alarm_target != null:        # man overboard: nothing else matters until he's out
 		return
+	# Long-trip rule (D): a living man in the water is recovered before she goes anywhere, whatever the stage.
+	var swimmer = null
+	for s in g.sailors:
+		if s.mode == Data.SWIMMING:
+			swimmer = s
+			break
+	if swimmer != null:
+		var noticers: Array = []
+		for s in g.sailors:
+			if s.mode == Data.ABOARD and s.role != Data.CAPTAIN and s.level == Data.MAIN:
+				noticers.append(s)
+		if not noticers.is_empty():
+			g.crew._raise_mob_alarm(swimmer, noticers)
+		return
+	_crew_short(dt)
+	_nobody_fit_check()
+	_overdue_haul()
 	w.cruise = 0.5 if stage == "set" else 0.9
+	# Seamanship: while the line soaks or she waits between sets, she heads into the sea (see world._autopilot).
+	if "seaman_heading" in w:
+		w.seaman_heading = fposmod(w.waves.base_angle + PI, TAU) if (auto and (stage == "soak" or stage == "off" or (stage == "haul" and fight == null and gaff == null))) else null
 	if stage != "set":
 		w.hold = false
 	if not auto and trip_end != null:
@@ -645,12 +771,25 @@ func _auto(dt: float) -> void:
 	if stage == "off":
 		if not auto:
 			return
+		if w.on_grounds() and laid_up_count() >= 2 and laid_wait < 300.0:
+			# Long-trip rule: with two or more laid up the captain waits up to 12 game hours (300 s) before a set.
+			if laid_wait <= 0.0:
+				g.crew.say("Captain: Two men are laid up. We wait for them to rest before the next set.")
+			laid_wait += maxf(0.0, dt)
+			return
+		if storm_wait and w.waves.strength < Data.STORM_OVER:
+			storm_wait = false
+		elif w.on_grounds() and not storm_wait and w.waves.strength > Data.STORM_SEA:
+			storm_wait = true
+			g.crew.say("Captain: Too much sea to set. We'll lie head to it till it eases.")
+		if storm_wait and w.on_grounds() and not (trip_end != null and w.time + w.dist() * Data.PASSAGE_S_PER_UNIT >= trip_end):
+			return
 		if trip_end != null and w.time >= trip_end and w.dist() >= 900.0:
 			g.crew.say("Captain: That's the time. Home we go.")          # the clock ran out between lines
 			stage = "return"
 			dock_started = false
 			return
-		if w.dist() < 5200.0:
+		if w.dist() < Data.NEAR_HARBOUR:
 			if not g.fuel_ok_for_trip():
 				g.crew.say("Captain: Not enough fuel for the grounds and back. Standing down.")
 				auto = false
@@ -661,9 +800,9 @@ func _auto(dt: float) -> void:
 			retries = 0
 			_route_to_best_hotspot_or_grounds()
 		else:
-			# If already offshore, hunt a confident lookout contact before
-			# starting another set. A nearby school does not require needless
-			# manoeuvring; the set is long enough to work water close by.
+			# Offshore but not on the grounds (the passage was interrupted): steam on to them first.
+			# On the grounds, hunt a confident lookout contact before starting another set. A nearby
+			# school does not require needless manoeuvring; the set is long enough to work water close by.
 			var spot = _best_detected_hotspot()
 			if spot != null:
 				var target := Vector2(_hotspot_script().estimated_hotspot_destination(spot.pos(), w.position_error))
@@ -673,6 +812,13 @@ func _auto(dt: float) -> void:
 					_route_to_hotspot(spot)
 				else:
 					_begin_set()
+			elif not w.on_grounds():
+				auto_hotspot_target = null
+				auto_hotspot_destination = null
+				stage = "travel"
+				retries = 0
+				w.set_destination(w.fishing_ground())
+				g.crew.say("Captain: Heading for the fishing grounds.")
 			else:
 				auto_hotspot_target = null
 				auto_hotspot_destination = null
@@ -713,7 +859,7 @@ func _auto(dt: float) -> void:
 					w.set_destination(target2)
 				else:
 					_route_to_hotspot(auto_hotspot_target, false)
-			elif w.dist() >= 5000.0:
+			elif w.on_grounds():
 				_begin_set()
 			elif retries < 4:                  # e.g. we stopped for a man overboard: carry on
 				retries += 1
@@ -791,11 +937,10 @@ func _auto(dt: float) -> void:
 				g.record_log_entry("Trip complete: back alongside, catch sold, crew paid.")
 			else:
 				g.crew.say("Captain: Sold up and paid. Back out we go.")
-		elif w.dock_state == null and w.dock_result != "arrived":     # the dock was cancelled
-			auto = false
-			stage = "off"
+		elif w.dock_state == null and w.dock_result != "arrived":     # the approach broke off
+			# Long-trip rule (F): she always comes home, so the autodock is tried again rather than standing down.
 			dock_started = false
-			g.crew.say("Captain: Standing down.")
+			g.crew.say("Captain: The approach broke off. We'll try the quay again.")
 
 
 func update(dt: float, keys: Dictionary) -> void:
@@ -959,8 +1104,12 @@ func _tick_gaff(dt: float, keys: Dictionary, head, hands: Array):
 			g.splash_blood(g.ship.markers["landing"], 2)
 			var p_hit: float = clampf(0.30 * gf["power"] * (1.15 - skill) * (1.0 if g.gaffs > 0 else 1.5), 0.0, 0.85)
 			if randf() < p_hit:
-				var v = hands.pick_random()
-				v.hurt(0.05 + 0.18 * gf["power"], "struck by a thrashing %s" % head["name"])
+				# Long-trip rule: the strike falls on the hands by health, so the same man is not always the one hit.
+				var weights: Array = []
+				for hs in hands:
+					weights.append(maxf(0.05, hs.health))
+				var v = Data.choices(hands, weights)
+				v.hurt_fish(0.05 + 0.18 * gf["power"], "struck by a thrashing %s" % head["name"])
 				g.crew.say("%s is struck by the thrashing %s!" % [v.name, head["name"]])
 	gf["prog"] = clampf(gf["prog"], -0.3, 1.0)
 	if gf["prog"] >= 1.0:

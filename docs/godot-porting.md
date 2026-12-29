@@ -94,11 +94,16 @@ views and `ui` (GameUI). Input goes: open panel in `ui` first, then `main` (came
 - `set_route(points: Array)`, `clear_route()`
 - `key(name: String) -> bool` runs a command by the key name in docs/CONTROLS.md ("l", "p", "7"...);
   false when it is not a command
-- `timescale` : 1, 3 or 6, changed by key "t"
+- `timescale` : 1, 3, 6 or 12, changed by key "t"; 12 only on passage, and events drop it to 1
 - `update(dt)` once per simulation step: crew lookouts spotting fish
 
 **`view/camera_rig.gd` [CameraRig, Node3D].** `camera: Camera3D`, `view_level: int` (-1, 0, 1),
-`follow(ship_xform: Transform3D, delta)`, `handle_input(event) -> bool`
+`follow(ship_xform: Transform3D, delta)`, `handle_input(event) -> bool`, `focus_ship()`,
+`follow_node(node)`, `edge_scroll: bool`. The pan offset is kept in the ship's frame, so the view sails with her.
+
+**Levels and cutaway.** `main.set_view_level(level)`, `main.toggle_cutaway()`, `main.focus_ship()` are what the
+keys and HUD buttons call. They set `ShipModel.set_cutaway(on)`, `SeaView.set_cutaway(on)` and
+`CrewView.show_all_levels`. `view/ship_interior.gd` holds the furniture; it is drawn only below deck or in cutaway.
 
 **`view/crew_view.gd` [CrewView], `view/line_view.gd` [LineView], `view/deck_view.gd` [DeckView].** Node3D with
 `setup(game)` and `sync(delta, ship_xform: Transform3D, sea: SeaView)`

@@ -115,6 +115,10 @@ class StubSailor extends RefCounted:
 	func hurt(amount: float, _why: String) -> void:
 		health -= amount
 
+	func hurt_fish(amount: float, cause: String) -> void:
+		## Mirrors Sailor.hurt_fish: a fish strike never takes health below 0.15.
+		hurt(maxf(0.0, minf(amount, health - 0.15)), cause)
+
 
 class StubGame extends RefCounted:
 	var world := StubWorld.new()

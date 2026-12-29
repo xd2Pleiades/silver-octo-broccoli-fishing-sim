@@ -40,3 +40,18 @@
   only the head of the line. `test_main` checks the real line for this.
 - The headless `_process` mean rose from about 2.5 to 5.5 ms with the interface and the new rope and
   spray. Real frame rate has not been measured on a machine with a graphics card.
+- A crewman whose position leaves the deck falls in, with no message. At the open stern that happened in
+  calm water when everyone rushed to a swimmer (Python has the same flaw). Trace deaths before blaming the sea:
+  log position, task, tilt and `wash_push` at each fall.
+- Judge a trip change on seeds the builder has not seen. The first long-trip version looked mixed on its own
+  seeds and lost 4 of 6 crew on every one of 8 fresh ones.
+- Layers under a closed deck still cost draw calls. Showing `below` in the normal view cost about 500.
+- `shot.sh` fixes the screen at 1280 x 800. The game itself starts maximised.
+- Clamping with `minf(0.90, health + x)` lowers anyone above 0.90. Guard a healing cap with an `if`.
+- `Geometry2D.is_point_in_polygon` says "inside" for some points well outside that are level with a corner.
+  Use `Data.in_poly`, which counts edges itself.
+- A crewman keeps `auto_close_hatch` only while he stays on that errand. Called to other work, he left the
+  hatch open; one open hold hatch lets in as much as the pump takes out. `_dog_loose_hatches` shuts it now.
+- When she floods, log stage, heading against the waves, and every key of `ship.hatch_states` before touching
+  the pump or the drains. The keys are `engine`, `hold_1` and `hold_2`; asking for `hold` just says closed.
+- Do not measure a swimmer's height from sea level zero. Compare with `SeaView.height_at`.

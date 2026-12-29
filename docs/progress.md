@@ -4,12 +4,20 @@ Update at the end of every session. Newest entry first.
 
 ## Now
 - Goal: remake the game in 3D in Godot 4.7, core loop first.
-- State: the core loop is playable in `godot/`: sail, set, soak, haul, return, auction, sail
-  again. All 16 Godot test files pass (about 80 seconds, four at a time).
+- State: the core loop is playable in `godot/`: a three-day trip to grounds 180 nm out, several sets, the
+  passage home, auction, sail again. RTS camera, cutaway of the decks and rooms, resizable window.
 - Next: agree what comes after the core loop, then brief it.
 - Not started: sound, saves, fleet radio, fleet rescues, high-seas chart.
 
 ## Log
+
+### 2026-12-29
+- RTS camera, ship button and full key list; land sinks below the horizon; window opens maximised and resizes.
+- Decks, furnished rooms and a cutaway view. The user accepted the furnishing as it is.
+- Grounds moved to 180 nm. The first version lost 4 of 6 men on every unseen seed. Causes found by tracing
+  each death and each flooded second: fish strikes that killed, men sliding off the open stern, hauling with
+  the stern to the sea, a bucket line at the stern in a storm, and a hold hatch left open for good.
+- Trips now pay one trip's wages for one trip; before they paid one and a half.
 
 ### 2026-12-23
 - Ported the rules to `godot/sim/`, checked against values from the Python game.

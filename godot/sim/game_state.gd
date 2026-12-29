@@ -93,6 +93,8 @@ var engine_condition_warnings: Array = []
 var _engine_bilge_trip: bool = false
 var engine_bail_t: float = 0.0
 var hold_bail_t: float = 0.0
+var hatch_ordered: Dictionary = {}        # hatch key -> true while it stands open on the player's order
+var hatch_loose_t: Dictionary = {}        # hatch key -> seconds it has stood open with nobody on its ladder
 var hatch_bail_t: float = 0.0
 var engine_room_damage: float = 0.0
 
@@ -153,6 +155,7 @@ var muster_unavailable: Dictionary = {}
 
 # Bucket line.
 var bucket_chain_active: bool = false
+var storm_rule: bool = false              # the bucket line is stood down until the sea eases
 var bucket_chain_hands: Array = []
 var bucket_work_t: float = 0.0
 var bucket_log_t: float = 0.0

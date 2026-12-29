@@ -54,7 +54,11 @@ func play_trip() -> void:
 	await key(KEY_L)
 	await skip(25)
 	await shot("2_under_way")
-	await skip(45)
+	for i in 160:
+		await skip(5, false)
+		if main.game.line.stage == "set" and main.game.line.pts.size() > 8:
+			break
+	await frames(3)
 	main.rig.set_preset("overview")
 	await shot("3_setting")
 	for i in 40:
@@ -64,7 +68,7 @@ func play_trip() -> void:
 	await frames(3)
 	main.rig.set_preset("starboard")
 	await shot("4_hauling")
-	for i in 160:
+	for i in 500:
 		await skip(5, false)
 		if main.game.auction_active:
 			break

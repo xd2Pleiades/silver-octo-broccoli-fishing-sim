@@ -150,7 +150,7 @@ func _chain(pts: Array, ship_xform: Transform3D, sea) -> Array:
 		var pw: Vector3 = _point_m(order[i], sea)
 		var lp: Vector3 = inv * pw
 		var d := Vector2(lp.x / Data.U, lp.z / Data.U)
-		var inside: bool = Geometry2D.is_point_in_polygon(d, _hull)
+		var inside: bool = Data.in_poly(d, _hull)
 		if i == 0 and last != null:
 			if inside:
 				d = _outside(d)

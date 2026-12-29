@@ -281,8 +281,10 @@ func test_settle_buys_and_pays() -> void:
 	check(g.gaffs == Data.GAFFS, "gaffs restored to target")
 	near(g.bait_total(), Data.BAIT_FILL, 1e-6, "bait topped up to target")
 	near(g.sailors[2].owed, 0.0, 1e-6, "owed wages paid")
-	# ice 3000 + fuel 12600 + gaffs 900 + bait 1400 + wages 1000
-	check(g.cash == 100000 - 18900, "cash fell by the exact cost, got %d" % g.cash)
+	# ice + fuel + gaffs + bait + wages, from the constants (was ice 100 x 30, fuel 700 x 18, bait 40: 18900)
+	var cost: int = int(Data.ICE_CAP) * Data.ICE_PRICE + int(Data.FUEL_CAP) * Data.FUEL_PRICE + Data.GAFFS * Data.GAFF_PRICE \
+			+ int(Data.BAIT_FILL) * Data.BAITS["saury"] + 1000
+	check(g.cash == 100000 - cost, "cash fell by the exact cost %d, got %d" % [cost, g.cash])
 
 
 func test_ice() -> void:

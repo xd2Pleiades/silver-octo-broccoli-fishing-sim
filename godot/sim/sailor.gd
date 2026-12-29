@@ -133,6 +133,10 @@ var climb_t := 0.0
 var climb_to := Vector2.ZERO
 var dead_t := 0.0
 var health := 1.0
+var relieved := false          # long trips: below 0.40 health he is off the line until back above 0.65
+var relief_said := false       # the captain says it once per man
+var half_drowned := false      # long-trip rule: pulled from the sea, he goes to his bunk until fatigue is below 0.5
+var wounded_rest := false      # long-trip rule: once relieved he rests in his bunk until health is 0.90 while the line is off
 var lifeline = null
 var line_state := ""
 var wvel := Vector2.ZERO
@@ -391,6 +395,16 @@ func _aboard(dt: float) -> void:
 			and not working and not has_target and fatigue < 0.82)
 	if in_cabin and health < 0.60:
 		health = minf(0.60, health + 0.0011 * dt)
+	# Long-trip rule (not in the Python game): below 0.40 health a man is relieved, and he is back on the line
+	# only above 0.65. The captain says so once per man.
+	if not relieved and health < 0.40:
+		relieved = true
+		wounded_rest = true
+		if not relief_said:
+			relief_said = true
+			g.crew.say("Captain: %s is laid up with his hurts. Off the line; he goes to his bunk." % name)
+	elif relieved and health > 0.65:
+		relieved = false
 	# needs
 	var effort: float = 0.0003 + (0.003 if working else (0.0012 if has_target else 0.0))
 	fatigue = clampf(fatigue + effort * dt, 0.0, 1.0)
@@ -647,6 +661,22 @@ func _move(dt: float) -> void:
 	var moved = g.ship.collide(pos, vel, radius, level)
 	pos = moved[0]
 	vel = moved[1]
+	# Long-trip rule (A): on deck, a man who is not being swept keeps his feet at an open edge (lifelines are rigged, however far she leans). He is put back 14
+	# units inside it and the outward part of his velocity is taken away. Python (game.py) has no such rule. The real
+	# ways over the side stay: the slip rule above, and a sea sweeping over the rail (game_deck).
+	if level == Data.MAIN and mode == Data.ABOARD and wash_push.length() <= 0.05 and not g.ship.open_edges.is_empty():
+		var keep_edge = null
+		var keep_d := 1e9
+		for pair in g.ship.open_edges:
+			var cpe: Vector2 = Data.closest_on_seg(pos, pair[0], pair[1])
+			var de: float = pos.distance_to(cpe)
+			if de < keep_d:
+				keep_edge = cpe
+				keep_d = de
+		if keep_edge != null and keep_d < 14.0:
+			var out_dir: Vector2 = keep_edge.normalized() if keep_edge.length() > 0.0 else Vector2(0, 1)
+			pos = keep_edge - out_dir * 14.0
+			vel -= out_dir * maxf(0.0, vel.dot(out_dir))
 	var desired: float = facing
 	if wish.length() > 0.0:
 		desired = atan2(wish.y, wish.x)
@@ -689,6 +719,20 @@ func _think() -> void:
 	var t = rescue_target
 	if t != null and t.mode == Data.SWIMMING:
 		_enter("rescue")
+		return
+	if half_drowned and duty == "":
+		if fatigue < 0.5:
+			half_drowned = false
+		else:
+			_enter("rest")
+			return
+	if relieved and duty == "" and not g.line.relief_exempt(self):
+		_enter("rest")
+		return
+	if health >= 0.90:
+		wounded_rest = false
+	if wounded_rest and duty == "" and str(g.line.get("stage")) in ["off", "travel", "return"]:
+		_enter("rest")                              # between sets and on passage the wounded rest first
 		return
 	rescue_target = null
 	var a = alert_target
@@ -745,6 +789,9 @@ func _pick_task() -> String:
 	var checks_due: bool = minf(minf(g.engine_oil, g.cooling_intake), g.shaft_seal) < 80.0 or not g.engine_ok
 	if g.engine_hold > 0 and ln.room("engine", self) and (role == Data.VETERAN or g.engine_wait > 4.0 or checks_due):
 		return "engine"
+	var stage_now = ln.get("stage")                 # a stub line in some tests has no stage
+	if (stage_now == "travel" or stage_now == "return") and role != Data.CAPTAIN:
+		return _passage_watch()                     # days underway: sleep in turns, watch from the wheelhouse
 	if ln.wants("stern") and ln.room("stern", self):
 		return "set"
 	if ln.wants("hauler") and ln.room("hauler", self):
@@ -760,6 +807,14 @@ func _pick_task() -> String:
 	if fatigue > 0.55:
 		return "rest"
 	return "post" if role == Data.CAPTAIN else "idle"
+
+
+func _passage_watch() -> String:
+	## Underway for days. Each hand sleeps in one of two groups, a watch of four game hours each turn, and
+	## the other group stands watch in the wheelhouse out of the sea. Nobody idles on deck in the weather.
+	var turn: int = int(g.world.time / (Data.DAY_LEN / 6.0))
+	var group: int = absi(String(name).hash()) % 2
+	return "rest" if (turn + group) % 2 == 0 else "watch"
 
 
 func _enter(t: String) -> void:
@@ -949,6 +1004,9 @@ func _do_task(dt: float) -> void:
 		if not at_engine and was_on_watch and level == station_level and pos.distance_to(station) < 48.0:
 			at_engine = true
 		working = at_engine
+	elif t == "watch":
+		working = false                             # standing the passage watch in the wheelhouse
+		_go_to(g.ship.wheelhouse_stations["compass"] + spot_off * 0.3, 30.0, Data.WHEELHOUSE)
 	elif t == "radio":
 		var radio_station: Vector2 = g.ship.wheelhouse_stations["radio"]
 		at_radio = _go_to(radio_station, 24.0, Data.WHEELHOUSE)
@@ -981,6 +1039,9 @@ func _do_task(dt: float) -> void:
 			sleeping_in_bunk = true
 		var asleep: bool = sleeping_in_bunk
 		fatigue = maxf(fatigue - (0.045 if asleep else 0.028) * dt, 0.0)
+		# Long-trip rule: asleep in a bunk, health comes back to 0.90 at about 0.35 per 8 game hours (25 s a game hour).
+		if asleep and health < 0.90:
+			health = minf(0.90, health + 0.00175 * dt)
 		morale = minf(morale + (0.008 if asleep else 0.005) * dt, 1.0)
 	elif t == "social":
 		_task_social(dt)
@@ -1338,6 +1399,11 @@ func _hull_push():
 	return [impact, depth]
 
 
+func hurt_fish(amount: float, cause: String) -> void:
+	## A fish strike wounds but never kills: it cannot take health below 0.15 (long-trip rule).
+	hurt(maxf(0.0, minf(amount, health - 0.15)), cause)
+
+
 func hurt(amount: float, cause: String = "struck by the ship") -> void:
 	if mode == Data.DEAD or amount <= 0.0:
 		return
@@ -1444,6 +1510,7 @@ func _climb(dt: float) -> void:
 	if pos.distance_to(climb_to) < 12.0:
 		pos = climb_to
 		mode = Data.ABOARD
+		half_drowned = true
 		task = "idle"
 		vel = Vector2.ZERO
 		swim_goal = null

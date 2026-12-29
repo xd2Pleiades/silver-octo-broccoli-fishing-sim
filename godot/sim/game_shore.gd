@@ -447,7 +447,7 @@ func _stop_shore_wait(message: String = "") -> bool:
 		return false
 	shore_wait_active = false
 	var restore: int = shore_wait_previous_timescale
-	timescale = restore if (restore == 1 or restore == 3 or restore == 6) else 1
+	timescale = restore if Data.TIMESCALES.has(restore) else 1
 	if message != "":
 		crew.say(message)
 	return true

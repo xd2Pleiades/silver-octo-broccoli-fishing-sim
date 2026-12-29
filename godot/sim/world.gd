@@ -52,6 +52,7 @@ var cruise: float = 0.9
 var hold: bool = false                   # the captain is holding her still
 var arrive: float = 450.0
 var ap_heading: Variant = null
+var seaman_heading: Variant = null       # captain's seamanship: head to the sea and hold it (set by Longline while soaking)
 var ap_t: float = 0.0
 var berth: Vector2 = Vector2(700.0, -500.0)
 var dock_state: Variant = null           # autodock: null / "approach" / "final"
@@ -351,7 +352,12 @@ func _dock(dt: float, helm_ok: bool, engine_ok: bool) -> void:
 
 
 func fishing_ground() -> Vector2:
-	return Vector2(3900.0, 5200.0) * scale
+	return Data.FISH_GROUND * scale
+
+
+func on_grounds() -> bool:
+	## True when the ship is within Data.GROUND_RADIUS (design units) of the grounds.
+	return ship_pos.distance_to(fishing_ground()) / scale <= Data.GROUND_RADIUS
 
 
 func _hotspot_water_ok(x: float, y: float) -> bool:
@@ -427,17 +433,18 @@ func collide_longline_segment(start: Vector2, end: Vector2, radius: float = 6.0,
 
 
 func _spawn_hotspot() -> bool:
-	## Spawn a temporary school in validated offshore water: broad annulus first, then a
-	## fixed golden-angle sweep round the fishing ground so a bad sample never leaves the game dark.
+	## Spawn a temporary school in validated offshore water: round the ship when she is well offshore,
+	## otherwise round the fishing grounds; then a fixed golden-angle sweep round the grounds so a bad
+	## sample never leaves the game dark.
 	if hotspots.size() >= Hotspot.MAX_ACTIVE_HOTSPOTS:
 		return false
 	var water_ok := Callable(self, "_hotspot_water_ok")
 	var pos: Variant = null
 	var ship_distance: float = ship_pos.distance_to(Data.HARBOUR) / scale
 	if ship_distance >= 3000.0:
-		pos = Hotspot.find_spawn_position(scale, water_ok, ship_pos, 1000.0, 3600.0, 32)
+		pos = Hotspot.find_spawn_position(scale, water_ok, ship_pos, 1000.0, 3600.0, 32)   # round the ship offshore
 	if pos == null:
-		pos = Hotspot.find_spawn_position(scale, water_ok, Data.HARBOUR, 4000.0, 9000.0, 48)
+		pos = Hotspot.find_spawn_position(scale, water_ok, fishing_ground(), Data.SCHOOL_RING[0], Data.SCHOOL_RING[1], 48)
 	if pos == null:
 		var center: Vector2 = fishing_ground()
 		for radius_units in [1400.0, 1800.0, 2300.0, 2900.0, 3600.0, 4300.0]:
@@ -768,6 +775,12 @@ func _autopilot(dt: float, helm_ok: bool, engine_ok: bool = true) -> void:
 			var diff2: float = Data.shortest_angle(desired, heading)
 			var authority: float = clampf(speed / (max_speed * 0.22), 0.16, 0.62)
 			heading = fposmod(heading + clampf(diff2 * 1.15, -1.0, 1.0) * turn_rate * authority * dt, TAU)
+	# Seamanship (long-trip rule, not in the Python game): with nothing else claiming the heading, she turns slowly
+	# head to the waves and holds there with a little way on, as long as the helm is manned.
+	if seaman_heading != null and destination == null and helm_ok and engine_ok and not hold:
+		var sdiff: float = Data.shortest_angle(float(seaman_heading), heading)
+		heading += clampf(sdiff * 1.35, -1.0, 1.0) * turn_rate * 0.5 * dt
+		tgt = maxf(tgt, 0.12)
 	if destination != null:
 		requested_prop_direction = 1
 	throttle = lerpf(throttle, tgt, 1.0 - exp(-0.8 * dt))

@@ -129,13 +129,24 @@ func _raise_mob_alarm(swimmer, noticers: Array) -> void:
 		rescuers = hands.slice(0, 1)
 	for o in rescuers:
 		o.start_rescue(swimmer)
-	# Others react to the shouted alarm, not to hidden game state.
+	# Others react to the shouted alarm, not to hidden game state. Long-trip rule: only the two nearest fit hands
+	# rush to the rail; the rest keep working.
+	var reactors: Array = []
 	for o in g.sailors:
 		if not is_same(o, swimmer) and o.mode == Data.ABOARD and not rescuers.has(o) and o.role != Data.CAPTAIN:
-			var delay: float = 0.4 + float(o.pos.distance_to(swimmer.pos)) / 700.0 + randf_range(0.0, 0.8)
-			if o.level == Data.BELOW:
-				delay += 1.2 + (1.8 if o.sleeping_in_bunk else 0.0)
-			o.alert(swimmer, delay)
+			reactors.append(o)
+	reactors.sort_custom(func(a, b): return a.pos.distance_to(swimmer.pos) < b.pos.distance_to(swimmer.pos))
+	var rushing: int = 0
+	for o in reactors:
+		if rushing >= 2:
+			break
+		if bool(o.get("relieved")) or float(o.health) < 0.35:
+			continue
+		rushing += 1
+		var delay: float = 0.4 + float(o.pos.distance_to(swimmer.pos)) / 700.0 + randf_range(0.0, 0.8)
+		if o.level == Data.BELOW:
+			delay += 1.2 + (1.8 if o.sleeping_in_bunk else 0.0)
+		o.alert(swimmer, delay)
 
 
 func on_back(s) -> void:

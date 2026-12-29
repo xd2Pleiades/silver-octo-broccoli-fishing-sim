@@ -21,8 +21,8 @@ const WORLD_SCALE := 3.0
 const HARBOUR := Vector2.ZERO
 const GRADES = [[0.88, "Sashimi", 1.5], [0.72, "A", 1.15], [0.5, "B", 0.8], [0.3, "C", 0.5], [0.0, "Scrap", 0.2]]
 const AIR_TEMP = 22.0
-const ICE_CAP = 100.0
-const ICE_PRICE = 30
+const ICE_CAP = 300.0                 # was 100: a 3-day trip with 4-5 sets needs more than the old 100
+const ICE_PRICE = 20                  # was 30
 const SPECIES = {
 	"albacore": 0.35,
 	"yellowfin": 0.55,
@@ -31,6 +31,21 @@ const SPECIES = {
 	"blue shark": 0.6,
 }
 const DAY_LEN = 600.0
+# The grounds lie far offshore (was 35 nm at design (3900, 5200), about 6500 units). Same bearing, 180 nm.
+const NM_DESIGN := 185.2                   # design units per nautical mile (navigation.py)
+const GROUND_NM := 180.0                   # the grounds, nautical miles from the harbour (was 35)
+const GROUND_BEARING := Vector2(0.6, 0.8)  # unit vector from the harbour: the old grounds' bearing
+const FISH_GROUND := GROUND_BEARING * GROUND_NM * NM_DESIGN   # design units; World.fishing_ground() scales it
+const GROUND_RADIUS := 6000.0              # design units: inside this of the grounds she is on them and may set
+const NEAR_HARBOUR := 5200.0               # design units: inside this she is leaving or entering harbour (was 5200 in longline)
+const SCHOOL_RING := [1400.0, 4300.0]     # design units round the grounds where schools spawn (was 4000-9000 round the harbour)
+const TRIP_DAYS := 3                       # days out for one captain's trip (key L)
+const HAUL_GRACE_S := 150.0             # a haul this far past the time to turn home is cut away (6 game hours)
+const HATCH_LOOSE_S := 10.0                # a hatch left open by the crew is dogged after this long
+const STORM_SEA := 0.6                     # wave strength from which the storm rule holds: no bucket line, no new set
+const STORM_OVER := 0.5                    # and below which work starts again
+const PASSAGE_S_PER_UNIT := 0.0075         # game seconds per design unit steamed (about 9 game hours for 180 nm)
+const TIMESCALES := [1, 3, 6, 12]          # key T cycles these; 12 only on passage
 const START_HOUR = 6.5
 const DEPTH_M = 0.4
 const SLACK_MIN = 1.05
@@ -81,15 +96,15 @@ const BAIT_AFF = {
 		"squid": 0.8,
 	},
 }
-const BAIT_CAP = 60.0
-const BAIT_FILL = 40.0
-const FUEL_CAP = 700.0
-const FUEL_PRICE = 18
+const BAIT_CAP = 150.0                # was 60: one set uses up to 24 hooks, one bait each
+const BAIT_FILL = 150.0               # was 40 (the bait topped up at the quay)
+const FUEL_CAP = 4000.0               # was 700: the passage is 800 L each way at 0.024 L per design unit
+const FUEL_PRICE = 6                  # was 18: fuel is the big cost of a 3-day trip (about 2000 L)
 const TOW_TRIGGER_FUEL_FRACTION = 0.05
 const TOW_TRIGGER_DRIFT_HOURS = 6.0
 const TOW_TRIGGER_DRIFT_SECONDS = 150.0
 const TOW_ADRIFT_SPEED = 8.0
-const GAFFS = 3
+const GAFFS = 8                        # was 3: scaled for a 3-day trip like the ice, bait and fuel
 const GAFF_PRICE = 300
 const TOW_FEE = 6000
 const FISH_SIZE = {
@@ -170,7 +185,17 @@ static func closest_on_seg(p: Vector2, a: Vector2, b: Vector2) -> Vector2:
 	return Geometry2D.get_closest_point_to_segment(p, a, b)
 
 static func in_poly(p: Vector2, poly: PackedVector2Array) -> bool:
-	return Geometry2D.is_point_in_polygon(p, poly)
+	# Even-odd rule by hand: Geometry2D.is_point_in_polygon answers "inside" for some points well outside
+	# that are level with a corner (see docs/known-issues.md).
+	var inside := false
+	var j: int = poly.size() - 1
+	for i in poly.size():
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[j]
+		if (a.y > p.y) != (b.y > p.y) and p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x:
+			inside = not inside
+		j = i
+	return inside
 
 static func grade_of(q: float) -> Array:
 	## [name, multiplier]

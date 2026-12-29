@@ -9,7 +9,8 @@ extends PanelContainer
 const MAP_W := 900.0
 const MAP_H := 500.0
 const VIEW_COAST := Rect2(-1200.0, -2600.0, 6400.0, 3800.0)
-const VIEW_GROUNDS := Rect2(-1200.0, -2600.0, 14000.0, 19000.0)
+const GROUNDS_MARGIN := 6000.0       # world units round the harbour and the grounds on the grounds view
+const BAR_NM_STEPS := [10.0, 20.0, 50.0, 100.0, 200.0]   # grounds scale bar: the largest that fits the map
 const HIT_PX := 10.0
 const NM_PER_DESIGN_UNIT := 185.2
 const DEPTH_CELLS := 48
@@ -121,8 +122,16 @@ func mode() -> String:
 
 # --- mapping (map-local pixels <-> world coordinates)
 
+static func grounds_view() -> Rect2:
+	## The harbour and the fishing grounds (180 nm out, Data.FISH_GROUND) with a margin, in world units.
+	var far: Vector2 = Data.FISH_GROUND * Data.WORLD_SCALE
+	var lo := Vector2(-2.0 * GROUNDS_MARGIN, -2.0 * GROUNDS_MARGIN)     # more room above: the coast and harbour labels sit there
+	var hi: Vector2 = far + Vector2(GROUNDS_MARGIN, GROUNDS_MARGIN)
+	return Rect2(lo, hi - lo)
+
+
 func _fit() -> void:
-	_view = VIEW_GROUNDS if _mode == "grounds" else VIEW_COAST
+	_view = grounds_view() if _mode == "grounds" else VIEW_COAST
 	_k = minf(MAP_W / _view.size.x, MAP_H / _view.size.y)
 	_pad = (Vector2(MAP_W, MAP_H) - _view.size * _k) * 0.5
 
@@ -277,6 +286,13 @@ func paint(ci: CanvasItem) -> void:
 	if _view.has_point(Data.HARBOUR):
 		var hp: Vector2 = local_of(Data.HARBOUR)
 		ci.draw_string(font, hp + Vector2(10, -6), "Harbour", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UITheme.INK)
+	# The fishing grounds, when the view holds them.
+	var fg: Vector2 = w.fishing_ground()
+	if _view.has_point(fg):
+		var fgp: Vector2 = local_of(fg)
+		ci.draw_arc(fgp, 9.0, 0.0, TAU, 32, Color(0.18, 0.36, 0.70), 2.5, true)
+		ci.draw_string(font, fgp + Vector2(-70, -14), "Fishing grounds, %d nm" % int(Data.GROUND_NM),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.14, 0.28, 0.58))
 	# Known hotspots: only those a lookout has picked out.
 	for spot in w.hotspots:
 		if spot.detected_by == null:
@@ -301,8 +317,13 @@ func paint(ci: CanvasItem) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([sp + dir * 13.0, sp - dir * 8.0 + perp * 7.0, sp - dir * 8.0 - perp * 7.0]),
 			Color(0.10, 0.10, 0.12))
 	ci.draw_string(font, sp + Vector2(-40, 30), "Ship (estimate)", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UITheme.INK)
-	# Scale bar: 5 nm on the coast, 10 nm on the grounds.
-	var bar_nm: float = 10.0 if _mode == "grounds" else 5.0
+	# Scale bar: 5 nm on the coast; on the grounds the largest round number of nm that fits the bar.
+	var bar_nm: float = 5.0
+	if _mode == "grounds":
+		bar_nm = BAR_NM_STEPS[0]
+		for step in BAR_NM_STEPS:
+			if float(step) * _units_per_nm() * _k <= 200.0:
+				bar_nm = float(step)
 	var bar_px: float = bar_nm * _units_per_nm() * _k
 	var by: float = MAP_H - 22.0
 	ci.draw_line(Vector2(16, by), Vector2(16 + bar_px, by), UITheme.INK, 2.0, true)

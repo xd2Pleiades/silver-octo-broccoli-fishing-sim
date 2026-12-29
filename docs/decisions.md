@@ -20,7 +20,19 @@ One entry per decision: date, what, why. If one changes, add a new entry and mar
   open sea and stops about 1,100 units off. In the remake she turns in open water, then is warped in.
 - 2026-12-23: A tow simply arrives after a wait and takes the ship home. No escort vessel.
 
-## Proposed, not decided
-- Map: raise `WORLD_SCALE` from 3 to about 8. At 3, the fishing grounds are only about 390 m
-  from the harbour. This changes trip time and fuel use, so both need rebalancing.
-- Difficulty: automatic trips lose men overboard about as often as in Python, which is often.
+- 2026-12-29: The fishing grounds are 180 nm out and key L starts a three-day trip. Requested by the user
+  ("fishing trips like this takes days on the open ocean"). Replaces the idea of raising `WORLD_SCALE`.
+  Tank, ice and bait are larger than in Python to match. Speed x12 exists for the passage only.
+- 2026-12-29: Long trips need rules the Python game does not have, because its rules were made for one
+  short set: a fish strike wounds but cannot kill, the badly hurt are relieved and heal in their bunks,
+  a crewman keeps their footing at the open stern unless a sea sweeps them off, and the ship does not
+  leave a living swimmer. The sea can still kill.
+- 2026-12-29: More long-trip rules, each from a traced loss (`sim/data.gd` has the limits). The captain sets
+  the line running with the sea and hauls head to it; in a storm no set begins and nobody bails at the stern;
+  a hatch the crew left open is dogged after 10 s; a haul six game hours past the time to go home is cut away.
+- 2026-12-29: `wage` is yen per trip (as Python's comment says), so it builds up over `TRIP_DAYS`. Fuel costs 6
+  and ice 20 yen (Python 18 and 30) because a trip burns about 2,000 L. She carries 8 gaffs (Python 3).
+- 2026-12-29: RTS camera (WASD, screen edge, zoom to the cursor), so ship commands on those keys moved
+  to Shift. Cutaway view, deck buttons and room signs. All requested by the user. Keys: `godot-controls.md`.
+- 2026-12-29: The game opens maximised in a resizable window, at least 960 x 600. Requested by the user.
+- 2026-12-29: The furnishing of the rooms is good enough for now. Said by the user.

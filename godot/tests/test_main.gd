@@ -109,7 +109,9 @@ func test_main_on_the_ground() -> void:
 		var sw: Vector2 = swimmer.wpos * u
 		var horiz: float = Vector2(end.x, end.z).distance_to(sw)
 		check(horiz <= REACH_M, "the lifeline ends %.3f m from the swimmer" % horiz)
-		check(end.y > -0.5 and end.y < 1.8, "the lifeline end is at a swimmer's height (%.2f m)" % end.y)
+		# Measured from the water where he swims: he rides the waves, so mean sea level says nothing.
+		var above: float = end.y - float(main.sea.height_at(sw))
+		check(above > -0.5 and above < 1.8, "the lifeline end is at a swimmer's height above the water (%.2f m)" % above)
 
 	var mean_ms: float = float(usec_total) / steps / 1000.0
 	print("TIMING _process mean %.2f ms, max %.2f ms over %d calls" % [mean_ms, float(usec_max) / 1000.0, steps])

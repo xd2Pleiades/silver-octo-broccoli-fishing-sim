@@ -380,9 +380,16 @@ func _bucket_water_needed() -> bool:
 	## Hysteresis, so the bucket team does not start and stop in rough weather.
 	if ship.bucket_count < 2:
 		return false
+	# Long-trip rule: nobody stands in a bucket line at the open stern in a storm. The scuppers must do the work.
+	if world.waves.strength > (Data.STORM_OVER if storm_rule else Data.STORM_SEA):
+		storm_rule = true
+		return false
+	storm_rule = false
+	# Long-trip rule: the stern bucket line is not started for a little water in ordinary seas. Python: start at
+	# wet > 0.66 or flood > 0.28, keep at wet > 0.48 or flood > 0.12. Now start at wet > 0.80 or flood > 0.45.
 	if bucket_chain_active:
-		return ship.wet > 0.48 or ship.flood > 0.12
-	return ship.wet > 0.66 or ship.flood > 0.28
+		return ship.wet > 0.60 or ship.flood > 0.25
+	return ship.wet > 0.80 or ship.flood > 0.45
 
 
 func _bucket_priority(task) -> int:
@@ -413,7 +420,8 @@ func _update_bucket_chain(dt: float) -> void:
 			if (sailor.mode != Data.ABOARD or sailor.level != Data.MAIN or sailor.ladder != null
 					or sailor.health <= 0.35 or sailor.role == Data.CAPTAIN
 					or sailor == helm_operator or sailor == radio_operator
-					or excluded.has(sailor.task) or ["engine", "haul", "set", "radio"].has(sailor.duty)):
+					or excluded.has(sailor.task) or ["engine", "haul", "set", "radio"].has(sailor.duty)
+					or (sailor.relieved and not line.relief_exempt(sailor))):
 				continue
 			candidates.append(sailor)
 	candidates.sort_custom(_bucket_sort_before)
@@ -746,7 +754,7 @@ func _update_deck_fish(dt: float) -> void:
 			damage_budget = maxf(0.0, damage_budget - handling_hit)
 			damaged += handling_hit
 			if hand.hit_cd <= 0.0:
-				hand.hurt(0.008 + 0.025 * severity, "struck by a thrashing %s" % fish.name)
+				hand.hurt_fish(0.008 + 0.025 * severity, "struck by a thrashing %s" % fish.name)
 				hand.hit_cd = 1.0
 				var on_slime: bool = false
 				for p2 in patches:
@@ -899,6 +907,7 @@ func _finish_deck_action(sailor) -> void:
 			sailor.deck_action = null
 			return
 		ship.hatch_states[key] = opening
+		hatch_ordered[key] = opening and not bool(action.get("automatic", false))
 		var label: String = {"engine": "engine-room hatch", "hold_1": "aft ice-hold hatch",
 				"hold_2": "forward ice-hold hatch"}.get(key, key)
 		if action.get("automatic", false):
@@ -938,6 +947,29 @@ func start_ice_trim(sailor) -> bool:
 	return true
 
 
+func _dog_loose_hatches(dt: float) -> void:
+	## Long-trip rule, not in the Python game: a man who opened a hatch and was then called to other work left it
+	## open for good, and one such hatch filled the hold and sank her. Any hand dogs it after HATCH_LOOSE_S.
+	## A hatch the player ordered open stays open, unless there is water on deck to run down it.
+	for key in ship.hatch_states:
+		if not ship.hatch_is_open(key) or _hatch_in_use(key):
+			hatch_loose_t[key] = 0.0
+			continue
+		if bool(hatch_ordered.get(key, false)) and ship.flood <= 0.15:
+			hatch_loose_t[key] = 0.0
+			continue
+		hatch_loose_t[key] = float(hatch_loose_t.get(key, 0.0)) + dt
+		if hatch_loose_t[key] < Data.HATCH_LOOSE_S:
+			continue
+		ship.hatch_states[key] = false
+		hatch_ordered[key] = false
+		hatch_loose_t[key] = 0.0
+		for s in sailors:
+			if s.auto_close_hatch == key:
+				s.auto_close_hatch = null
+		record_log_entry("The %s was found open and dogged shut." % ("engine-room hatch" if key == "engine" else "ice-hold hatch"))
+
+
 func _close_hatch_after_crossing(sailor, key: String) -> void:
 	if not ship.hatch_states.has(key) or not ship.hatch_is_open(key):
 		return
@@ -950,7 +982,7 @@ func _close_hatch_after_crossing(sailor, key: String) -> void:
 
 # --- captain's orders: autodock, fishing trip, return to port ---
 
-const TRIP_DAYS := 3
+const TRIP_DAYS := Data.TRIP_DAYS
 
 
 func begin_autodock() -> bool:

@@ -8,7 +8,7 @@ extends RefCounted
 ## Left out: the radio (its keys say why), the chart, the notebook, the hose wash, crew reports
 ## (their keys say why), and the radio-operator options in the menus.
 
-const TRIP_DAYS := 3
+const TRIP_DAYS := Data.TRIP_DAYS
 const GUT_BOOK_CONFIDENCE_THRESHOLD := 0.5     # fishing_gut_book.py; used as the detection rule only
 const SEA_STATE_STEP := 0.05                   # one press of , or . (game.py holds them: 0.3 a second)
 const HATCH_REACH := 56.0                      # game.py _nearest_hatch_action / _queue_hatch_context_order
@@ -31,13 +31,15 @@ var navigation_mode: String = ""
 ## Lookout state per sailor: sailor -> {"spot": Hotspot, "confidence": float}. Mirrored to
 ## sailor.gut_spot and gut_confidence, which Longline's auto-hunt reads.
 var _gut: Dictionary = {}
+## Last step's timescale-drop conditions, so each event drops the clock once.
+var _ts_prev: Dictionary = {}
 
 
 func _init(p_game) -> void:
 	game = p_game
 
 
-## Game's timescale (1, 3 or 6), changed by key t. Read and written on the Game object.
+## Game's timescale (1, 3, 6 or 12), changed by key t. Read and written on the Game object.
 var timescale: int:
 	get:
 		return int(game.timescale)
@@ -89,7 +91,7 @@ func key(name: String) -> bool:
 			navigation_mode = "dead_reckoning"
 			game.crew.say("Navigation: dead reckoning. Compass and estimated speed only; no GPS, radar or echo sounder.")
 		"t":
-			timescale = int({1: 3, 3: 6, 6: 1}.get(timescale, 1))
+			_cycle_timescale()
 		"comma":
 			_nudge_sea_state(-SEA_STATE_STEP)
 		"period":
@@ -149,6 +151,7 @@ func _duty_key(name: String, sel) -> void:
 
 
 func _toggle_auto() -> void:
+	## L: a captain's trip of Data.TRIP_DAYS days; L again stands down once this one's finished.
 	var w = game.world
 	var ln = game.line
 	var cancelled_route: bool = (not ln.auto) and (not w.route_waypoints.is_empty() or w.ocean_quick_target != null)
@@ -161,9 +164,60 @@ func _toggle_auto() -> void:
 		w.destination = null
 		w.ap_t = 0.0
 		game.record_log_entry("Manual chart route cancelled because auto-fishing took priority. Any active ocean leg or steer-to mark was also cleared.")
-	ln.toggle_auto()
+	if ln.auto:
+		ln.toggle_auto()
+	else:
+		game.start_fishing_trip(Data.TRIP_DAYS)
 	if cancelled_route:
 		game.crew.say("Captain: Auto-fishing takes priority. Manual waypoint route cancelled.")
+
+
+func _on_passage() -> bool:
+	## Steaming to the grounds or home: the only time the clock may run at twelve times.
+	return game.line.stage == "travel" or game.line.stage == "return"
+
+
+func _cycle_timescale() -> void:
+	## T: 1 -> 3 -> 6 -> 12 -> 1. Twelve is refused off passage.
+	var nxt: int = Data.TIMESCALES[(Data.TIMESCALES.find(timescale) + 1) % Data.TIMESCALES.size()]
+	if nxt == 12 and not _on_passage():
+		nxt = 1
+		game.crew.say("Captain: Twelve times is for the passage only. Real time while we work.")
+	timescale = nxt
+
+
+func _check_timescale() -> void:
+	## Twelve times speed drops to real time when a man goes over, a fish fights, the engine fails,
+	## the ship reaches the grounds or the harbour approach. The captain says why, once per event.
+	var ln = game.line
+	var w = game.world
+	var now: Dictionary = {
+		"man": game.crew.alarm_target != null,
+		"fight": ln.fight != null,
+		"engine": (not game.engine_ok) or game.fuel <= 0.0,
+		"grounds": ln.stage == "set",
+		"harbour": w.dock_state != null and w.dist() < Data.NEAR_HARBOUR,
+	}
+	var said: Dictionary = {
+		"man": "Captain: Man overboard. Back to real time.",
+		"fight": "Captain: Fish on. Back to real time.",
+		"engine": "Captain: Engine's stopped. Back to real time.",
+		"grounds": "Captain: On the grounds. Back to real time for the set.",
+		"harbour": "Captain: Making the harbour. Back to real time.",
+	}
+	var why: String = ""
+	for k in now.keys():
+		if now[k] and not bool(_ts_prev.get(k, false)) and why == "":
+			why = said[k]
+	_ts_prev = now
+	if timescale <= 1:
+		return
+	if why != "":
+		timescale = 1
+		game.crew.say(why)
+	elif timescale >= 12 and not _on_passage():
+		timescale = 1
+		game.crew.say("Captain: Twelve times is for the passage only. Real time while we work.")
 
 
 func _haul_now() -> bool:
@@ -707,6 +761,7 @@ static func lookout_confidence_rate(skill: float) -> float:
 
 
 func update(dt: float) -> void:
+	_check_timescale()
 	## Crew lookouts spotting schools. Physical cues need no lookout; the crew's confidence does.
 	var w = game.world
 	var visibility_km: float = float(game.weather.visibility_km())
