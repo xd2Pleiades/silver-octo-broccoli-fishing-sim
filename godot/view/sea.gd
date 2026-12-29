@@ -22,6 +22,12 @@ var _wind := 0.0
 var _daylight := 1.0
 var _mat: ShaderMaterial = null
 var _mesh_inst: MeshInstance3D = null
+var _cut_node: Node3D = null     # the cutaway trench: walls and floor, moved with the ship
+var _cut_len := -1.0
+const CUT_W := 12.0              # trench width, from the centreline out to starboard (m)
+const CUT_FLOOR := -4.6          # trench floor, ship space (m); the keel is at -3.2
+const CUT_MARGIN := 2.0          # the trench runs this far past each end of the hull (m)
+const CUT_TOP := -1.5            # the water surface in ship space (Data.WATERLINE_Y)
 
 
 func _ready() -> void:
@@ -162,6 +168,66 @@ func set_ship(xform: Transform3D, length_m: float, beam_m: float, on: bool) -> v
 	_mat.set_shader_parameter("ship_xform_inv", Projection(xform.affine_inverse()))
 	_mat.set_shader_parameter("ship_half", Vector2(length_m, beam_m))
 	_mat.set_shader_parameter("hull_mask", 1.0 if on else 0.0)
+	if _cut_node != null:
+		_cut_node.global_transform = xform   # the sea node itself is moved to the ship centre, so set the world transform
+		if not is_equal_approx(_cut_len, length_m):
+			_build_cut(length_m)
+
+
+
+## Starboard cutaway: the water is cut away from the centreline out to CUT_W metres, along the hull and
+## a little past each end, so the hull down to the keel shows. The trench walls are dark blue, translucent
+## with a thin light line at the surface. Off (the default) the sea is unchanged.
+func set_cutaway(on: bool) -> void:
+	_ensure()
+	_mat.set_shader_parameter("cut_on", 1.0 if on else 0.0)
+	_mat.set_shader_parameter("cut_w", CUT_W)
+	_mat.set_shader_parameter("cut_margin", CUT_MARGIN)
+	if on and _cut_node == null:
+		_cut_node = Node3D.new()
+		add_child(_cut_node)
+		_build_cut(_cut_len if _cut_len > 0.0 else 33.0)
+	if _cut_node != null:
+		_cut_node.visible = on
+
+
+func _build_cut(length_m: float) -> void:
+	for c in _cut_node.get_children():
+		c.queue_free()
+	_cut_len = length_m
+	var x := length_m + 2.0 * CUT_MARGIN
+	var h := CUT_TOP - CUT_FLOOR
+	var zc := CUT_W * 0.5
+	# the floor runs under the hull to the port side too, so no ray through the open side ends in the sky
+	_cut_box(Vector3(x, 0.2, 2.0 * CUT_W), Vector3(0.0, CUT_FLOOR - 0.1, 0.0), Color(0.03, 0.14, 0.27, 0.8), 0.0)
+	var water := Color(0.03, 0.14, 0.27, 0.42)   # end walls only: the far long wall is left out so the rooms stay unfiltered
+	_cut_box(Vector3(0.05, h, CUT_W), Vector3(0.5 * x, 0.5 * (CUT_TOP + CUT_FLOOR), zc), water, 0.0)
+	_cut_box(Vector3(0.05, h, CUT_W), Vector3(-0.5 * x, 0.5 * (CUT_TOP + CUT_FLOOR), zc), water, 0.0)
+	# thin surface line only where the water meets the cut: the far edge of the trench, inside the end walls
+	var line := Color("#cdeeff")
+	var lt := 0.04
+	_cut_box(Vector3(x - 0.05, lt, lt), Vector3(0.0, CUT_TOP, CUT_W), line, 1.0)
+
+
+func _cut_box(size: Vector3, pos: Vector3, col: Color, glow: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if col.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if glow > 0.0:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.emission_enabled = true
+		m.emission = col
+	mi.material_override = m
+	_cut_node.add_child(mi)
+	return mi
 
 
 ## Ship speed 0..1 drives the wake size.

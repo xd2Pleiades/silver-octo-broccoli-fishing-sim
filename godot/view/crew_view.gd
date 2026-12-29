@@ -13,6 +13,7 @@ const LIFE_R := 0.02             # lifeline radius, metres
 
 var _g = null                    # Game, untyped
 var view_level: int = Data.MAIN  # set by main: which level the camera shows
+var show_all_levels: bool = false  # true: sailors on every level are shown (the cutaway view)
 var _models: Dictionary = {}     # Sailor -> SailorModel
 var _carry_nodes: Dictionary = {}  # Sailor -> Node3D of the fish in hand
 var _carry_catch: Dictionary = {}  # Sailor -> Catch in hand
@@ -128,6 +129,8 @@ func _place(s, m: SailorModel, delta: float, ship_xform: Transform3D, sea) -> vo
 ## Below the main deck the planks are hidden, so only the crew below are shown; above it, the
 ## crew below are hidden. A sailor on a ladder counts by both its levels.
 func _on_view(s) -> bool:
+	if show_all_levels:
+		return true
 	var lvl: int = int(s.level)
 	var to_lvl: int = int(s.ladder["to"]) if s.ladder != null else lvl
 	if view_level == Data.BELOW:

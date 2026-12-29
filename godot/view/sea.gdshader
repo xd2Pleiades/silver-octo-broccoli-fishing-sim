@@ -34,6 +34,10 @@ uniform sampler2D ripple_b : repeat_enable, filter_linear_mipmap;
 uniform mat4 ship_xform_inv;
 uniform vec2 ship_half = vec2(33.0, 8.0);
 uniform float hull_mask = 0.0;
+// Cutaway trench: water removed from the centreline out to cut_w metres on starboard, cut_margin past each end.
+uniform float cut_on = 0.0;
+uniform float cut_w = 12.0;
+uniform float cut_margin = 2.0;
 uniform float ship_speed = 0.0;
 uniform vec2 wind_dir = vec2(1.0, 0.0);
 
@@ -90,6 +94,9 @@ void fragment() {
 	}
 	bool on = hull_mask > 0.5;
 	if (on && in_x && abs(sp.z) < 0.5 * B * fac) {
+		discard;
+	}
+	if (cut_on > 0.5 && abs(sp.x) < 0.5 * L + cut_margin && sp.z > 0.0 && sp.z < cut_w) {
 		discard;
 	}
 

@@ -56,7 +56,7 @@ func test_main_on_the_ground() -> void:
 				# rail is above the rail, so it is left out of this check.
 				if v.y > Data.WATERLINE_Y and v.y < LineView.RAIL_H - 0.02:
 					rope_points += 1
-					if Geometry2D.is_point_in_polygon(Vector2(v.x / u, v.z / u), hull):
+					if _inside(Vector2(v.x / u, v.z / u), hull):
 						rope_inside += 1
 
 	check(_has_text(main.ui.hud), "the HUD shows text")
@@ -128,3 +128,17 @@ func _has_text(n: Node) -> bool:
 		all += 1
 		full += int(l.text != "")
 	return all > 5 and full * 2 > all
+
+
+## Even-odd test. Geometry2D.is_point_in_polygon answered "inside" for a rope point 2 m astern of the hull,
+## and "outside" when it was moved by 0.001 units.
+func _inside(p: Vector2, poly: PackedVector2Array) -> bool:
+	var inside := false
+	var j: int = poly.size() - 1
+	for i in poly.size():
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[j]
+		if (a.y > p.y) != (b.y > p.y) and p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x:
+			inside = not inside
+		j = i
+	return inside

@@ -7,6 +7,7 @@ const MAIN_SCENE := "res://main.tscn"
 const FRAME_DT := 0.05
 
 var _main = null
+var _last_shot := ""
 
 
 func _ready() -> void:
@@ -112,6 +113,8 @@ func _setup(shot: String) -> void:
 			_ship_pose(Vector3(-3.0, 6.0, 11.0), Vector3(-3.0, -2.0, 0.0))
 		"line_set", "line_haul", "hooked", "wash", "fish", "carry", "rescue", "bunk":
 			_close_up(shot)
+		"decks_cutaway", "decks_below", "decks_main", "decks_bridge", "decks_cutaway_close", "decks_quarters", "decks_night", "decks_engine", "decks_ice", "decks_stores", "decks_forepeak", "decks_galley":
+			_decks(shot)
 		"night":
 			_set_hour(23.0)
 			w.ship_pos = w.berth
@@ -236,6 +239,114 @@ func _close_up(shot: String) -> void:
 			_main.refresh(0.5)
 			var bp := Vector3(s4.pos.x * u, float(Data.LEVEL_Y[Data.BELOW]), s4.pos.y * u)
 			_ship_pose(bp + Vector3(2.6, 3.2, 2.6), bp + Vector3(0.0, -0.2, 0.0))
+
+
+## Deck views: the whole ship from starboard with the cutaway, the lower deck, the main deck and the
+## bridge. The crew stand in their rooms; the sim is not stepped after they are placed.
+func _decks(shot: String) -> void:
+	var g = _main.game
+	var w = g.world
+	var cut := shot in ["decks_cutaway", "decks_cutaway_close", "decks_quarters", "decks_night", "decks_engine", "decks_ice", "decks_stores", "decks_forepeak", "decks_galley"]
+	_last_shot = shot
+	_set_hour(22.0 if shot == "decks_night" else 12.0)
+	w.ship_pos = w.fishing_ground()
+	w.heading = 0.0
+	w.speed = 0.0
+	w.throttle = 0.0
+	_steps(30)
+	_place_crew_in_rooms(g)
+	_main.ship_model.set_cutaway(cut)
+	_main.crew_view.show_all_levels = cut
+	_main.sea.set_cutaway(cut)
+	match shot:
+		"decks_cutaway", "decks_night":
+			_main.rig.view_level = Data.MAIN
+			_main.refresh(0.5)
+			# Starboard side, low, the whole ship in frame.
+			_ship_pose(Vector3(-3.0, 4.0, 29.0), Vector3(-1.0, 0.0, 0.0))
+		"decks_cutaway_close":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			# Engine room and ice hold from starboard, above and close.
+			_ship_pose(Vector3(-9.0, 1.2, 9.5), Vector3(-8.5, -1.3, 0.0))
+		"decks_engine":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			_ship_pose(Vector3(-9.6, -0.5, 5.2), Vector3(-9.6, -1.35, -1.6))
+		"decks_quarters":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			_ship_pose(Vector3(5.0, -0.7, 8.5), Vector3(5.5, -1.45, -3.6))
+		"decks_ice":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			_ship_pose(Vector3(-3.0, -0.25, 9.5), Vector3(-3.0, -0.55, 2.2))
+		"decks_stores":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			_ship_pose(Vector3(-11.6, -0.6, 6.0), Vector3(-14.0, -1.5, -0.4))
+		"decks_forepeak":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			_ship_pose(Vector3(12.0, -0.5, 5.0), Vector3(13.3, -1.4, -1.4))
+		"decks_galley":
+			_main.rig.view_level = Data.MAIN
+			_main.refresh(0.5)
+			_ship_pose(Vector3(5.6, 1.1, 7.0), Vector3(5.6, 0.9, -0.6))
+		"decks_below":
+			_main.rig.view_level = Data.BELOW
+			_main.refresh(0.5)
+			_ship_pose(Vector3(-6.0, 30.0, 22.0), Vector3(-2.0, -1.2, 0.0))
+		"decks_main":
+			_main.rig.view_level = Data.MAIN
+			_main.refresh(0.5)
+			_ship_pose(Vector3(-6.0, 30.0, 24.0), Vector3(-2.0, 0.0, 0.0))
+		"decks_bridge":
+			_main.rig.view_level = Data.WHEELHOUSE
+			_main.refresh(0.5)
+			_ship_pose(Vector3(13.0, 13.0, 9.0), Vector3(5.6, 2.8, 0.0))
+
+
+## Puts the six sailors in the rooms: two below in the engine room and ice hold, one in the crew
+## quarters, one at the helm, one at the hauler and one at the gutting table.
+func _place_crew_in_rooms(g) -> void:
+	var ship = g.ship
+	var spots := [
+		[ship.below_rooms[0].get_center(), Data.BELOW],
+		[ship.below_rooms[1].get_center(), Data.BELOW],
+		[ship.crew_quarters.get_center(), Data.BELOW],
+		[ship.wheelhouse_stations["helm"], Data.WHEELHOUSE],
+		[ship.hauler.get_center(), Data.MAIN],
+		[ship.table.get_center(), Data.MAIN],
+	]
+	if _last_shot == "decks_engine":
+		# keep the one man in the engine room out of the diesel's view: fore-port corner, behind the casing
+		spots[0] = [Vector2(-7.2, -3.1) / Data.U, Data.BELOW]
+	if _last_shot == "decks_ice":
+		# the second man stands at the aft end of the aisle, clear of the view down the hold
+		spots[1] = [Vector2(-5.4, -0.3) / Data.U, Data.BELOW]
+	if _main.ship_model != null and _last_shot == "decks_quarters":
+		# quarters: one man asleep in a starboard bunk, one standing at the wall table, two in the aisle
+		spots = [
+			[ship.bunk_centres[1], Data.BELOW],
+			[Vector2(3.5, -3.45) / Data.U, Data.BELOW],
+			[Vector2(6.0, 0.0) / Data.U, Data.BELOW],
+			[Vector2(8.6, 0.0) / Data.U, Data.BELOW],
+			[ship.hauler.get_center(), Data.MAIN],
+			[ship.table.get_center(), Data.MAIN],
+		]
+	for i in g.sailors.size():
+		var s = g.sailors[i]
+		var spot = spots[i % spots.size()]
+		s.mode = Data.ABOARD
+		s.level = spot[1]
+		s.pos = spot[0]
+		s.ladder = null
+		s.vel = Vector2.ZERO
+		s.working = false
+		s.task = "idle"
+		s.carry = []
+		s.sleeping_in_bunk = _last_shot == "decks_quarters" and i == 0
 
 
 ## Puts a bigeye on the first line point, off the starboard side in the sea, and sets it fighting.

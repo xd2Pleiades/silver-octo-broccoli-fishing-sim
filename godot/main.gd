@@ -52,6 +52,7 @@ func _ready() -> void:
 		add_child(ui)
 		ui.setup(self)
 	rig.set_preset("stern")
+	get_window().min_size = Vector2i(960, 600)      # smaller than this the plates overlap
 
 
 ## Starts over with a new crew after the season has ended.
