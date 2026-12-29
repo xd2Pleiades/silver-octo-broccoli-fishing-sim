@@ -102,7 +102,7 @@ func sync(game) -> void:
 	_game_ref = game
 	var active: bool = bool(game.auction_active)
 	if active and not _was_active:
-		_log_mark = game.log_entries.size()
+		_log_mark = int(game.log_total)
 		_summary_open = false
 		_sig = ""
 	if _was_active and not active:
@@ -232,7 +232,8 @@ func handle_summary_key(code: int) -> bool:
 static func settlement_lines(game, mark: int) -> Array:
 	## Settlement amounts for this quay visit, read from the lines game_shore.gd writes.
 	var log: Array = game.log_entries
-	var from: int = clampi(mark, 0, log.size())
+	# mark is a count of entries ever written: a long trip fills the log, and it drops its oldest lines.
+	var from: int = clampi(log.size() - (int(game.log_total) - mark), 0, log.size())
 	var wages: int = 0
 	var fuel: int = 0
 	var ice: int = 0

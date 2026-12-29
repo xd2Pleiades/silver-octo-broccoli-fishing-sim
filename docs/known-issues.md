@@ -55,3 +55,6 @@
 - When she floods, log stage, heading against the waves, and every key of `ship.hatch_states` before touching
   the pump or the drains. The keys are `engine`, `hold_1` and `hold_2`; asking for `hold` just says closed.
 - Do not measure a swimmer's height from sea level zero. Compare with `SeaView.height_at`.
+- `log_entries` drops its oldest lines at `LOG_LIMIT`, so a saved size is no bookmark. Use `log_total`. A
+  three-day trip fills the log, and the settlement then showed every cost as zero. Only `demo_play` showed it.
+- Easing the camera's focus in world space leaves it 12 m behind a ship at x12. Carry it with her instead.

@@ -91,7 +91,10 @@ func follow(ship_xform: Transform3D, delta: float) -> void:
 	var fwd: Vector3 = ship_xform.basis.x
 	var hd: float = atan2(fwd.z, fwd.x)
 	_hd = hd
-	_ship_xz = Vector2(ship_xform.origin.x, ship_xform.origin.z)
+	var ship_xz := Vector2(ship_xform.origin.x, ship_xform.origin.z)
+	if _focus_ready:                 # carried along with the ship; only the camera's own moves are eased
+		_focus += Vector3(ship_xz.x - _ship_xz.x, 0.0, ship_xz.y - _ship_xz.y)
+	_ship_xz = ship_xz
 	if not _heading_ready:
 		_heading = hd
 		_heading_ready = true

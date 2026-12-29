@@ -268,3 +268,19 @@ func test_short_right_click_reaches_the_order_menu() -> void:
 	main._input(release)
 	check(not ui.panel_open(), "a right drag does not open the order menu")
 	_drop(main)
+
+
+func test_focus_keeps_up_with_a_fast_ship() -> void:
+	## Speed x12 moves her about 10 m a frame, and docking can shift her at once. She must stay in the middle.
+	var rig := _rig()
+	_settle(rig, SHIP_XF, 30)
+	var rest: Vector3 = rig.focus_point() - SHIP_XF.origin
+	var xf := SHIP_XF
+	for i in 20:
+		xf.origin.x += 10.0
+		rig.follow(xf, DT)
+	near(rig.focus_point().distance_to(xf.origin + rest), 0.0, 0.05, "the camera keeps up at 10 m a frame")
+	xf.origin.z += 500.0
+	rig.follow(xf, DT)
+	near(rig.focus_point().distance_to(xf.origin + rest), 0.0, 0.05, "the camera goes with a jump of 500 m")
+	_drop(rig)

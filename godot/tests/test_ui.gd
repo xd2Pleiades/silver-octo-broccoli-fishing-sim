@@ -656,3 +656,17 @@ func test_f1_controls_tab_shows_the_whole_key_table() -> void:
 			"the key grid fits the sheet width (%.0f px)" % (grid.get_global_rect().size.x if grid != null else -1.0))
 	_drop(ui, main)
 	_restore_screen(old)
+
+
+func test_settlement_counts_costs_after_a_long_trip() -> void:
+	## A three-day trip fills the notebook log, which then drops its oldest lines.
+	var g = load("res://sim/game.gd").new()
+	for i in g.LOG_LIMIT + 50:
+		g.record_log_entry("Crew paid 1 yen. An old line, %d." % i)
+	var mark: int = g.log_total
+	for t in ["Crew paid 23291 yen. Cash: 5 yen.", "Fuel: took on 1900 litres for 11400 yen.",
+			"Ice: loaded 170 units for 3400 yen.", "Bait: 72 saury for 2520 yen.", "Gear: 1 new gaff for 300 yen."]:
+		g.record_log_entry(t)
+	var all: String = "\n".join(AuctionPanel.settlement_lines(g, mark))
+	for want in ["wages paid: ¥23,291", "Fuel taken on: ¥11,400", "Ice loaded: ¥3,400", "Bait bought: ¥2,520", "New gaffs: ¥300"]:
+		check(all.contains(want), "the settlement shows %s (%s)" % [want, all.replace("\n", " | ")])

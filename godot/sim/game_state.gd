@@ -145,6 +145,7 @@ var game_over_reason: String = ""
 
 # Notebook log, bounded at LOG_LIMIT.
 var log_entries: Array = []
+var log_total: int = 0                    # entries ever written; the list itself drops its oldest
 
 # Headcount.
 var muster_active: bool = false
@@ -194,6 +195,7 @@ func record_log_entry(text: String) -> void:
 	if raw.is_empty():
 		return
 	log_entries.append({"stamp": _clock_text(), "text": raw})
+	log_total += 1
 	var excess: int = log_entries.size() - LOG_LIMIT
 	if excess > 0:
 		log_entries = log_entries.slice(excess)
