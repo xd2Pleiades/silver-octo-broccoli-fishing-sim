@@ -3,16 +3,24 @@ extends Control
 ## HUD readouts. Top left: speed, heading, sea, depth, water temperature, engine, anchor, dock and
 ## water on board (only when there is water). Top centre: compass with wind, the line stage in
 ## words and the start hint. Top right: cash, stores and catch, date, clock and time speed.
-## Every text is set from the simulation each frame. Nothing here takes the mouse.
+## Deck selector under the left readouts: Bridge, Main deck, Below deck, Cutaway and Ship. Its
+## buttons are the only HUD controls that take the mouse; a press on the plate is used by it.
+## Every text is set from the simulation each frame.
 
 const MARGIN := 12.0
 const LEFT_W := 300.0
 const RIGHT_W := 220.0
 const CENTRE_W := 260.0
+const HINT_W := 340.0
 const GAP := 12.0
+## Deck buttons: action name -> view level (Bridge 1, Main deck 0, Below deck -1).
+const DECK_LEVELS := {"bridge": 1, "main": 0, "below": -1}
 
 var g = null
 var orders = null
+var main = null
+var deck_plate: PanelContainer = null
+var _deck_btns: Dictionary = {}   # action name -> Button
 
 var speed_label: Label
 var heading_label: Label
@@ -140,6 +148,24 @@ func _build() -> void:
 	engine_label = _chip(chips)
 	anchor_label = _chip(chips)
 	dock_label = _chip(chips)
+	# Deck selector right under the readouts: two rows of buttons.
+	deck_plate = UITheme.plate(LEFT_W)
+	deck_plate.name = "DeckPlate"
+	left.add_child(deck_plate)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 4)
+	deck_plate.add_child(dv)
+	var deck_row_a := HBoxContainer.new()
+	deck_row_a.add_theme_constant_override("separation", 4)
+	dv.add_child(deck_row_a)
+	_deck_btn(deck_row_a, "bridge", "Bridge")
+	_deck_btn(deck_row_a, "main", "Main deck")
+	_deck_btn(deck_row_a, "below", "Below deck")
+	var deck_row_b := HBoxContainer.new()
+	deck_row_b.add_theme_constant_override("separation", 4)
+	dv.add_child(deck_row_b)
+	_deck_btn(deck_row_b, "cutaway", "Cutaway")
+	_deck_btn(deck_row_b, "ship", "Ship")
 	_flood_plate = UITheme.plate(LEFT_W)
 	_flood_plate.visible = false
 	left.add_child(_flood_plate)
@@ -170,7 +196,7 @@ func _build() -> void:
 	line_label = _row(v3, "Head")
 	line_label.clip_text = false
 	line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line_label.custom_minimum_size = Vector2(CENTRE_W + 40.0, 0)
+	line_label.custom_minimum_size = Vector2(CENTRE_W - 16.0, 0)
 	line_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	trip_label = _row(v3, "Small")
 	trip_label.clip_text = false
@@ -182,7 +208,7 @@ func _build() -> void:
 	hint_label.clip_text = false
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint_label.custom_minimum_size = Vector2(CENTRE_W + 40.0, 0)
+	hint_label.custom_minimum_size = Vector2(HINT_W, 0)
 
 	# Top right: cash, stores and catch, date, clock and time speed.
 	var right: VBoxContainer = _stack(Control.PRESET_TOP_RIGHT, Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
@@ -200,10 +226,9 @@ func _build() -> void:
 	earned_label.clip_text = false
 	earned_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	earned_label.size_flags_vertical = Control.SIZE_SHRINK_END
-	var p6: PanelContainer = UITheme.plate(RIGHT_W)
-	right.add_child(p6)
+	# The stores sit under the cash in the same plate: one frame, not two.
 	var v6 := VBoxContainer.new()
-	p6.add_child(v6)
+	v5.add_child(v6)
 	fuel_label = _wrap_row(v6)
 	ice_label = _wrap_row(v6)
 	bait_label = _wrap_row(v6)
@@ -242,6 +267,80 @@ func _chip(parent: Control) -> Label:
 	return l
 
 
+func _deck_btn(parent: Control, action: String, text: String) -> void:
+	## One deck button. Toggle style so the current deck stays pressed in look; the state is set
+	## from main each frame. Keyboard focus is off so Space and Tab stay with the fight and the sheet.
+	var b := Button.new()
+	b.text = text
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 26)
+	b.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+	# Tighter than the theme's button: the deck plate is a small plate, so its buttons are 26 px tall.
+	b.add_theme_stylebox_override("normal", UITheme.box(UITheme.BTN_BG, UITheme.NAVY_DIM, 4, 3, 1))
+	b.add_theme_stylebox_override("hover", UITheme.box(UITheme.BTN_HOVER, UITheme.BRASS, 4, 3, 1))
+	b.add_theme_stylebox_override("pressed", UITheme.box(UITheme.BTN_PRESSED, UITheme.BRASS, 4, 3, 1))
+	b.add_theme_stylebox_override("focus", UITheme.box(UITheme.BTN_HOVER, UITheme.BRASS, 4, 3, 2))
+	b.add_theme_stylebox_override("disabled", UITheme.box(Color(0.09, 0.10, 0.12, 0.85), Color(0.35, 0.35, 0.33), 4, 3, 1))
+	b.pressed.connect(_on_deck_pressed.bind(action))
+	parent.add_child(b)
+	_deck_btns[action] = b
+
+
+func deck_button(action: String) -> Button:
+	## The button for an action: "bridge", "main", "below", "cutaway" or "ship". Null when unknown.
+	return _deck_btns.get(action, null)
+
+
+func _on_deck_pressed(action: String) -> void:
+	if main == null:
+		return
+	if DECK_LEVELS.has(action):
+		if main.has_method("set_view_level"):
+			main.set_view_level(int(DECK_LEVELS[action]))
+	elif action == "cutaway":
+		if main.has_method("toggle_cutaway"):
+			main.toggle_cutaway()
+	elif action == "ship":
+		if main.has_method("focus_ship"):
+			main.focus_ship()
+
+
+func deck_click(pos: Vector2, button: int) -> bool:
+	## A mouse press on the deck plate. Returns true when the press is on the plate, so it does not
+	## reach the world. A left press on a button runs that button's action.
+	if deck_plate == null or not UITheme.hit(deck_plate, pos):
+		return false
+	if button == MOUSE_BUTTON_LEFT:
+		for action in _deck_btns:
+			var b: Button = _deck_btns[action]
+			if UITheme.hit(b, pos) and not b.disabled:
+				b.pressed.emit()
+				break
+	return true
+
+
+func _sync_deck() -> void:
+	## Highlights the current deck and the cutaway from main; greys a button main cannot act on.
+	var has_view: bool = main != null and main.has_method("set_view_level")
+	var has_cut: bool = main != null and main.has_method("toggle_cutaway")
+	var has_ship: bool = main != null and main.has_method("focus_ship")
+	var cur = null
+	var rig = UITheme.prop(main, "rig")
+	if rig != null:
+		cur = UITheme.prop(rig, "view_level")
+	for action in DECK_LEVELS:
+		var b: Button = _deck_btns[action]
+		b.set_pressed_no_signal(cur != null and int(cur) == int(DECK_LEVELS[action]))
+		b.disabled = not has_view
+	var cutaway_on: bool = main != null and ("cutaway" in main) and bool(main.get("cutaway"))
+	var cut: Button = _deck_btns["cutaway"]
+	cut.set_pressed_no_signal(cutaway_on)
+	cut.disabled = not has_cut
+	(_deck_btns["ship"] as Button).disabled = not has_ship
+
+
 var _line_plate: PanelContainer = null
 var centre_stack: VBoxContainer = null
 var right_stack: VBoxContainer = null
@@ -267,7 +366,10 @@ func hint_visible() -> bool:
 
 
 func sync(_delta: float) -> void:
-	if g == null or speed_label == null:
+	if speed_label == null:
+		return
+	_sync_deck()
+	if g == null:
 		return
 	var w = g.world
 	var kt: float = 10.0 * float(w.believed_speed) / maxf(1.0, float(w.max_speed))

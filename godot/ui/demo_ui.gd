@@ -1,16 +1,31 @@
 extends Node3D
-## Demo for GameUI. Args after "--": output png path, then view: hud, menu, chart, auction, crew,
-## help or fight, then optionally "bright" for a light sea behind the HUD. Shows the view over a
+## Demo for GameUI. Args after "--": output png path, then view: hud, start (no order yet: hint and
+## strip show), menu, chart, auction, crew, help (the F1 sheet on its Controls tab) or fight, then
+## optionally "bright" for a light sea behind the HUD. Shows the view over a
 ## plain sea-coloured background with no crew view, so no bubbles. Prints the share of the screen
 ## the HUD covers with no panel open, and any HUD plates that overlap.
+
+class StubRig extends RefCounted:
+	var view_level: int = 0
+
 
 class StubMain extends Node3D:
 	var game = null
 	var orders = null
 	var rig = null
 	var crew_view = null
+	var cutaway: bool = false
 
 	func new_game() -> void:
+		pass
+
+	func set_view_level(level: int) -> void:
+		rig.view_level = level
+
+	func toggle_cutaway() -> void:
+		cutaway = not cutaway
+
+	func focus_ship() -> void:
 		pass
 
 
@@ -37,6 +52,7 @@ func _ready() -> void:
 	var main := StubMain.new()
 	add_child(main)
 	main.game = _make_game()
+	main.rig = StubRig.new()
 	ui = GameUI.new()
 	add_child(ui)
 	ui.setup(main)
@@ -105,6 +121,12 @@ func _prepare_view(g) -> void:
 			var ok: bool = g._open_auction()
 			if not ok:
 				push_error("demo: auction did not open")
+		"start":
+			# Before any order: no line out, no trip, no course, no anchor. The hint and strip show.
+			g.line.auto = false
+			g.line.phase = Data.IDLE
+			g.line.pts.clear()
+			g.line.trip_end = null
 		"crew":
 			ui.open_sheet(1)
 		"help":

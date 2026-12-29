@@ -457,3 +457,202 @@ func test_fight_names_get_the_right_article() -> void:
 	check(Hud.line_stage_text(g).begins_with("Fighting an albacore"), "'an albacore': %s" % Hud.line_stage_text(g))
 	g.line.fight = Fight.new({"name": "yellowfin", "pos": Vector2.ZERO})
 	check(Hud.line_stage_text(g).begins_with("Fighting a yellowfin"), "'a yellowfin': %s" % Hud.line_stage_text(g))
+
+
+class DeckRig extends RefCounted:
+	var view_level: int = 0
+
+
+class DeckMain extends StubMain:
+	## A main that has the deck methods and records what the UI asks of it.
+	var levels: Array = []
+	var cutaways: int = 0
+	var ships: int = 0
+	var cutaway: bool = false
+
+	func set_view_level(level: int) -> void:
+		levels.append(level)
+		rig.view_level = level
+
+	func toggle_cutaway() -> void:
+		cutaways += 1
+		cutaway = not cutaway
+
+	func focus_ship() -> void:
+		ships += 1
+
+
+func _setup_main(main: StubMain) -> Array:
+	## Like _setup, with a given main. Returns [ui, main, game]; drop it with _drop().
+	var g = load("res://sim/game.gd").new()
+	main.game = g
+	var ui := GameUI.new()
+	ui.setup(main)
+	_tree_root().add_child(ui)
+	return [ui, main, g]
+
+
+func test_deck_buttons_call_main_with_the_right_level() -> void:
+	var main := DeckMain.new()
+	main.rig = DeckRig.new()
+	var parts: Array = _setup_main(main)
+	var ui: GameUI = parts[0]
+	ui.sync(0.016)
+	ui.hud.deck_button("bridge").pressed.emit()
+	ui.hud.deck_button("main").pressed.emit()
+	ui.hud.deck_button("below").pressed.emit()
+	check(main.levels == [1, 0, -1], "Bridge, Main deck, Below deck call set_view_level 1, 0, -1: %s" % str(main.levels))
+	ui.hud.deck_button("cutaway").pressed.emit()
+	check(main.cutaways == 1, "Cutaway button calls toggle_cutaway once")
+	ui.hud.deck_button("ship").pressed.emit()
+	check(main.ships == 1, "Ship button calls focus_ship once")
+	_drop(ui, main)
+
+
+func test_deck_plate_clicks_are_used_and_buttons_run() -> void:
+	var old: Array = _fixed_screen(Vector2i(1280, 800))
+	var main := DeckMain.new()
+	main.rig = DeckRig.new()
+	var parts: Array = _setup_main(main)
+	var ui: GameUI = parts[0]
+	ui.sync(0.016)
+	_layout_now(ui)
+	var btn: Button = ui.hud.deck_button("below")
+	check(ui.handle_input(_click(UITheme.hit_rect(btn).get_center())), "a click on a deck button is used by the plate")
+	check(main.levels == [-1], "a click on Below deck sets level -1 (%s)" % str(main.levels))
+	var plate_rect: Rect2 = UITheme.hit_rect(ui.hud.deck_plate)
+	check(ui.handle_input(_click(plate_rect.position + Vector2(3.0, 3.0))), "a click on the plate, off the buttons, is used")
+	check(main.levels == [-1], "a click off the buttons calls nothing (%s)" % str(main.levels))
+	check(not ui.handle_input(_click(Vector2(640.0, 700.0))), "a click on the sea below the HUD is not used")
+	_drop(ui, main)
+	_restore_screen(old)
+
+
+func test_highlight_follows_main_rig_view_level() -> void:
+	var main := DeckMain.new()
+	main.rig = DeckRig.new()
+	var parts: Array = _setup_main(main)
+	var ui: GameUI = parts[0]
+	var levels: Dictionary = {"bridge": 1, "main": 0, "below": -1}
+	for lvl in [-1, 0, 1]:
+		main.rig.view_level = lvl
+		ui.sync(0.016)
+		for action in levels:
+			check(ui.hud.deck_button(action).button_pressed == (int(levels[action]) == lvl),
+					"%s is highlighted only at level %d" % [action, lvl])
+	main.cutaway = true
+	ui.sync(0.016)
+	check(ui.hud.deck_button("cutaway").button_pressed, "Cutaway is highlighted while main.cutaway is on")
+	main.cutaway = false
+	ui.sync(0.016)
+	check(not ui.hud.deck_button("cutaway").button_pressed, "Cutaway is not highlighted when it is off")
+	_drop(ui, main)
+
+
+func test_ui_works_when_main_has_no_deck_methods() -> void:
+	var old: Array = _fixed_screen(Vector2i(1280, 800))
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	ui.sync(0.016)
+	check(ui.hud.deck_button("bridge").disabled, "deck buttons are greyed when main has no set_view_level")
+	check(ui.hud.deck_button("cutaway").disabled, "Cutaway is greyed when main has no toggle_cutaway")
+	check(ui.hud.deck_button("ship").disabled, "Ship is greyed when main has no focus_ship")
+	_layout_now(ui)
+	check(ui.handle_input(_click(UITheme.hit_rect(ui.hud.deck_button("bridge")).get_center())),
+			"a click on a greyed deck button is still used by the plate, and runs nothing")
+	ui.hud.deck_button("bridge").pressed.emit()
+	ui.hud.deck_button("ship").pressed.emit()
+	ui.hud.deck_button("cutaway").pressed.emit()
+	ui.sync(0.016)
+	check(ui.hud.speed_label.text != "", "the HUD still syncs without the deck methods")
+	_drop(ui, main)
+	_restore_screen(old)
+
+
+func test_deck_plate_sits_under_the_left_readouts() -> void:
+	var old: Array = _fixed_screen(Vector2i(1280, 800))
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	ui.sync(0.016)
+	_layout_now(ui)
+	var readouts: Control = ui.hud.left_stack.get_child(0)
+	var deck: Control = ui.hud.deck_plate
+	check(ui.plates().has(deck), "the deck plate is one of the HUD plates")
+	var gap: float = deck.get_global_rect().position.y - readouts.get_global_rect().end.y
+	check(gap >= 12.0 - 0.01, "deck plate is at least 12 px under the readouts (%.1f px)" % gap)
+	check(absf(deck.get_global_rect().position.x - readouts.get_global_rect().position.x) < 0.5, "deck plate is left-aligned with the readouts")
+	_drop(ui, main)
+	_restore_screen(old)
+
+
+func test_speed_text_handles_x12() -> void:
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var orders = parts[3]
+	orders.timescale = 12
+	ui.sync(0.016)
+	check(ui.hud.speed_mode_label.text == "Speed x12", "speed text at x12: '%s'" % ui.hud.speed_mode_label.text)
+	orders.timescale = 3
+	ui.sync(0.016)
+	check(ui.hud.speed_mode_label.text == "Speed x3", "speed text at x3: '%s'" % ui.hud.speed_mode_label.text)
+	_drop(ui, main)
+
+
+func test_trip_label_stays_visible_while_a_trip_runs() -> void:
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	var g = parts[2]
+	g.line.trip_days = 3
+	g.line.trip_start = g.world.time - 1.4 * Data.DAY_LEN
+	g.line.trip_end = g.world.time + 1.6 * Data.DAY_LEN
+	ui.sync(0.016)
+	check(ui.hud.trip_label.visible, "trip label is visible while a trip runs")
+	check(ui.hud.trip_label.text == "TRIP 1.4/3d", "trip label text '%s'" % ui.hud.trip_label.text)
+	_drop(ui, main)
+
+
+func test_start_hint_is_three_short_lines() -> void:
+	var lines: PackedStringArray = GameUI.HINT_TEXT.split("\n")
+	check(lines.size() <= 3, "start hint has at most three lines (%d)" % lines.size())
+	check(lines.size() == 3 and lines[0].find("WASD") >= 0 and lines[0].find("move") >= 0,
+			"hint line 1 says how to move: '%s'" % (lines[0] if lines.size() > 0 else ""))
+	check(lines.size() >= 2 and lines[1].find("deck") >= 0, "hint line 2 says how to see the decks")
+	check(lines.size() >= 3 and lines[2].begins_with("L:"), "hint line 3 is L")
+	for l in lines:
+		check(l.length() <= 46, "hint line fits the plate: '%s' (%d)" % [l, l.length()])
+
+
+func test_strip_lists_the_main_keys_and_points_to_f1() -> void:
+	for key in ["WASD", "Wheel", "Q / E", "G:", "F:", "L:", "C:", "T:", "F1", "F5"]:
+		check(GameUI.STRIP_TEXT.find(key) >= 0, "strip shows %s" % key)
+
+
+func test_f1_controls_tab_shows_the_whole_key_table() -> void:
+	var old: Array = _fixed_screen(Vector2i(1280, 800))
+	var parts: Array = _setup()
+	var ui: GameUI = parts[0]
+	var main: StubMain = parts[1]
+	ui.open_sheet(2)
+	ui.sync(0.016)
+	_layout_now(ui)
+	var rows: Array = GameUI.CONTROL_ROWS
+	check(rows.size() >= 20, "the key table has the full list (%d rows)" % rows.size())
+	var grid: GridContainer = ui.sheet.keys_grid()
+	check(grid != null and grid.get_child_count() == 4 * ((rows.size() + 1) / 2), "the Controls tab has a cell for every key")
+	var shown: Array = []
+	if grid != null:
+		for c in grid.get_children():
+			shown.append(str((c as Label).text))
+	var missing: Array = []
+	for r in rows:
+		if not shown.has(str(r[0])):
+			missing.append(str(r[0]))
+	check(missing.is_empty(), "every key in the table is on the Controls tab: missing %s" % str(missing))
+	check(grid != null and grid.get_global_rect().size.x <= SheetPanel.TEXT_W + 1.0,
+			"the key grid fits the sheet width (%.0f px)" % (grid.get_global_rect().size.x if grid != null else -1.0))
+	_drop(ui, main)
+	_restore_screen(old)

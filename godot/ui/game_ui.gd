@@ -9,8 +9,40 @@ extends CanvasLayer
 ## pass it through, so clicks reach the 3D scene.
 
 const HINT_TIME := 60.0
-const HINT_TEXT := "L starts an automatic fishing trip. Click a man to give him orders. F5 shows or hides the key list."
-const STRIP_TEXT := "L auto fishing  P set  J haul  C chart\nF1 sheet  1-7 duty  Tab next man\nX Z Space in a fight  F5 hide"
+## Start hint: at most three short lines. Line 1 how to move, line 2 how to see the decks, line 3 L.
+const HINT_TEXT := "WASD or screen edge: move. Wheel: zoom.\nQ / E or the deck buttons: see the decks.\nL: start a fishing trip. F5: hide keys."
+const STRIP_TEXT := "WASD or edge: move    Wheel: zoom\nQ / E: deck up / down    G: cutaway\nF: ship    L: fishing trip    C: chart\nT: speed    F1: all keys    F5: hide"
+## The full key list. One table: the F1 sheet's Controls tab shows it, docs/godot-controls.md repeats it.
+## Each row: [keys, what it does]. Keep the actions short: the sheet puts two rows side by side.
+const CONTROL_ROWS := [
+	["WASD / screen edge", "Move the view"],
+	["Wheel", "Zoom"],
+	["Middle or right drag", "Turn the view"],
+	["F", "Back to the ship"],
+	["Double click a man", "Follow him"],
+	["Q / E", "Deck up / down"],
+	["G", "Cutaway on or off"],
+	["L", "Fishing trip (auto)"],
+	["T", "Time speed"],
+	["C", "Chart"],
+	["P", "One manual set"],
+	["J", "Haul now"],
+	["K", "Change bait"],
+	["M", "Work the stern roller"],
+	["1 to 7", "Duty for the selected man"],
+	["Tab", "Next man"],
+	["Shift+A", "Anchor"],
+	["Shift+D", "Go alongside"],
+	["Shift+Q / Shift+E", "Man climbs up / down"],
+	["Arrow keys", "Steer (helm manned)"],
+	["X / Z / Space", "Fight: tighten, ease, brake"],
+	["Left click", "Select a man, pick menu"],
+	["Right click", "Send man to a spot"],
+	["Enter / Esc", "Set course, close panel"],
+	["F1", "Vessel sheet"],
+	["F5", "Show or hide the key strip"],
+	["F11", "Full screen on or off"],
+]
 
 var main = null
 var game = null
@@ -171,7 +203,7 @@ func handle_input(event: InputEvent) -> bool:
 		var mb := event as InputEventMouseButton
 		if not mb.pressed:
 			return false
-		return _on_mouse(mb.position)
+		return _on_mouse(mb)
 	return false
 
 
@@ -185,6 +217,7 @@ func sync(delta: float) -> void:
 		chart.close()
 		sheet.close()
 		menu.close()
+	hud.main = main
 	hud.g = game
 	hud.orders = orders
 	hud.sync(delta)
@@ -354,7 +387,8 @@ func _on_key(k: InputEventKey) -> bool:
 	return false
 
 
-func _on_mouse(pos: Vector2) -> bool:
+func _on_mouse(mb: InputEventMouseButton) -> bool:
+	var pos: Vector2 = mb.position
 	if menu.is_open() and not menu.contains_point(pos):
 		# A click elsewhere closes the menu; the click itself still reaches the scene.
 		menu.close()
@@ -362,4 +396,7 @@ func _on_mouse(pos: Vector2) -> bool:
 		var ctrl: Control = c
 		if UITheme.hit(ctrl, pos):
 			return true
+	# The deck plate uses its own presses (its buttons run their action), so they stop here too.
+	if hud.deck_click(pos, mb.button_index):
+		return true
 	return crew_panel.contains_point(pos)

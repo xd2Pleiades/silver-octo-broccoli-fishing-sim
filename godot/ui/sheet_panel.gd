@@ -1,7 +1,7 @@
 class_name SheetPanel
 extends PanelContainer
 ## The vessel sheet (F1) on paper. Three tabs: Ship and catch, Crew, Controls. The Controls tab
-## is the help for a new player: the keys and a short guide to running a trip.
+## is the help for a new player: the full key list (from GameUI.CONTROL_ROWS) and a short guide to running a trip.
 
 const WIDTH := 880.0
 const HEIGHT := 580.0
@@ -9,17 +9,6 @@ const TEXT_W := 820.0
 const REFRESH := 0.25
 const HOLD_LIST_MAX := 18
 
-const CONTROL_LINES := [
-	"L: start or stop the automatic fishing trip (three days out, then home).",
-	"P: one manual set.   J: haul now.   M: stern roller.   K: cycle the bait.",
-	"Click a man to select him. Right click the deck or a station to send him there.",
-	"1 longline setting   2 hauling   3 cleaning fish   4 rest   5 dressing fish   6 engine watch   7 helm watch",
-	"C: the chart. Left click adds a waypoint, right click on one removes it, Enter sets the course, Esc closes.",
-	"Arrow keys steer when the helm is manned. Space: brake. A: anchor. D: go alongside. T: speed x1, x3, x6.",
-	"During a fish fight: hold X to tighten the line, Z to ease it, Space to brake. Keep the needle in the green.",
-	"At the quay: keys 1 to 4 sell a fish to that buyer, K keeps it, A accepts all. Enter or Space closes the settlement.",
-	"F1: this sheet (Tab, left and right switch tabs).   F5: show or hide the short key strip.",
-]
 const GUIDE_LINES := [
 	"Running a trip, first time:",
 	"1. Press L. The captain takes her out, the crew sets the line, soaks it and hauls it.",
@@ -37,6 +26,7 @@ var _tab_btns: Array = []
 var _pages: Array = []
 var _ship_box: VBoxContainer
 var _crew_grid: GridContainer
+var _keys_grid: GridContainer = null
 var _refresh_t: float = 0.0
 
 
@@ -98,13 +88,33 @@ func _init() -> void:
 	help.custom_minimum_size = Vector2(TEXT_W, 0)
 	help.add_theme_constant_override("separation", 6)
 	s3.add_child(help)
+	help.add_child(UITheme.label("Keys", "InkHead"))
+	_add_keys_grid(help)
+	help.add_child(UITheme.label("", "InkSmall"))
 	for line in GUIDE_LINES:
 		help.add_child(UITheme.wrap_label(line, "InkHead" if line.ends_with(":") else "InkLabel", TEXT_W))
-	help.add_child(UITheme.label("", "InkSmall"))
-	help.add_child(UITheme.label("Keys", "InkHead"))
-	for line in CONTROL_LINES:
-		help.add_child(UITheme.wrap_label(line, "InkLabel", TEXT_W))
 	_select(0)
+
+
+func _add_keys_grid(parent: Control) -> void:
+	## The full key list from GameUI.CONTROL_ROWS, two rows side by side (keys, then what they do).
+	var grid := GridContainer.new()
+	_keys_grid = grid
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 4)
+	parent.add_child(grid)
+	var rows: Array = GameUI.CONTROL_ROWS
+	var half: int = (rows.size() + 1) / 2
+	for i in range(half):
+		for j in [i, i + half]:
+			var cells: Array = rows[j] if j < rows.size() else ["", ""]
+			grid.add_child(UITheme.label(str(cells[0]), "InkLabel"))
+			grid.add_child(UITheme.label(str(cells[1]), "InkLabel"))
+
+
+func keys_grid() -> GridContainer:
+	return _keys_grid
 
 
 func is_open() -> bool:
