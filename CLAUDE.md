@@ -19,6 +19,7 @@ in Godot 4.7, in `godot/`. The Python game is the reference for rules and number
   - Read: the files to read, with line ranges for `game.py`.
   - Done when: a check that can be run or seen. For visuals, name each picture and what it must
     clearly show. Take limits from Python or a measurement, not a guess.
+- For a bug in behaviour, log the state when it goes wrong and name the cause before changing a rule.
 - Before accepting any worker's output, the orchestrator runs its check itself. If it fails,
   the work goes back with the failure output. Never pass on a worker's report unchecked.
 - Two builders never edit the same file at the same time.
@@ -46,8 +47,9 @@ godot/test.sh            # all tests; godot/test.sh dock runs files with "dock" 
 godot/shot.sh res://view/demo_play.tscn /tmp/shots trip   # plays the real game by key presses, saves pictures
 ```
 Unit tests do not prove the parts fit. After any change to `main.gd`, a view or the UI, run
-`demo_play` (scripts `trip` and `sea`) and look at the pictures. For changes to the rules run
-`tests/soak.gd` too (usage is at the top of the file). To play: open `godot/project.godot` in Godot 4.7 and press F5.
+`demo_play` (scripts `trip`, `sea` and `camera`), look at the pictures and check the numbers in them.
+For changes to the rules run `tests/soak.gd` too, on at least 8 seeds the builder did not use (usage is
+at the top of the file). To play: open `godot/project.godot` in Godot 4.7 and press F5.
 
 ## Folder map
 - `run_fishing_sim.py`: starts the Python game.
